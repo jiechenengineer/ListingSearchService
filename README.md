@@ -1,6 +1,6 @@
 # MLS Listing Search
 
-A runnable Spring Boot REST application with a browser-based search page. It contains synthetic listings from multiple MLS feeds; it does not connect to a real MLS provider.
+A runnable Spring Boot REST application with a browser-based search page. The application reads listings from a local PostgreSQL database. It does not connect to a real MLS provider.
 
 The application registers a UTC `Clock` bean (`TimeConfiguration`) and injects it into `ListingSearchService`. This keeps production time handling explicit and allows tests to pass a fixed clock for deterministic scoring.
 
@@ -10,6 +10,8 @@ The application registers a UTC `Clock` bean (`TimeConfiguration`) and injects i
 - Apache Maven 3.6.3 or newer
 
 ## Run Locally
+
+The default configuration connects to PostgreSQL at `localhost:5432/listing_search` as user `postgres` with a blank password. It expects an existing `listings` table with columns `id`, `source`, `address`, `city`, `state`, `zip`, `price`, `bedrooms`, `bathrooms`, `sqft`, `latitude`, `longitude`, `listed_date`, `status`, and `description`. `source` and `id` together identify each row. Hibernate validates the schema at startup and does not create or modify tables.
 
 From the project root:
 
@@ -58,12 +60,12 @@ src/main/java/com/example/mlssearch/
 ├── config/                          # Shared Spring configuration, including the UTC Clock
 ├── domain/                          # Core listing model and lifecycle enum
 ├── repository/                      # ListingCatalog data-access port
-│   └── memory/                      # In-memory/demo adapter for ListingCatalog
+│   └── jpa/                          # PostgreSQL listing adapter
 └── service/                         # Search use case and service-level validation exception
 
 src/test/java/com/example/mlssearch/
 ├── api/                             # Controller behavior tests
-├── repository/memory/               # In-memory catalog tests
+├── support/                         # Test-only sample listing fixture
 └── service/                         # Filtering, scoring, validation, and pagination tests
 ```
 
@@ -72,7 +74,7 @@ Package responsibilities:
 - `api` contains request/response contracts, controllers, and HTTP exception handling. Controllers delegate search logic rather than implementing ranking or data storage.
 - `service` contains application operations, search behavior, validation, relevance scoring, and pagination.
 - `domain` holds framework-independent listing concepts.
-- `repository` defines the catalog boundary. Implementations belong in named adapter subpackages such as `repository.memory` or a future `repository.sql`.
+- `repository` defines the catalog boundary and its PostgreSQL JPA adapter.
 - `config` is reserved for Spring wiring and shared infrastructure configuration.
 
 Tests mirror these responsibilities so each component can be checked independently.

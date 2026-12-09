@@ -17,10 +17,10 @@ public record MlsListing(
         String zip,
         BigDecimal price,
         Integer bedrooms,
-        Double bathrooms,
+        Float bathrooms,
         Integer sqft,
-        Double latitude,
-        Double longitude,
+        Float latitude,
+        Float longitude,
         LocalDate listedDate,
         Status status,
         String description

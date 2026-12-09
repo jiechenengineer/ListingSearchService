@@ -247,10 +247,10 @@ class ListingControllerTest {
                 "98101",
                 new BigDecimal("500000"),
                 3,
-                2.0,
+                2.0f,
                 1500,
-                47.6,
-                -122.3,
+                47.6f,
+                -122.3f,
                 LocalDate.parse("2026-12-01"),
                 Status.active,
                 "Sample listing"

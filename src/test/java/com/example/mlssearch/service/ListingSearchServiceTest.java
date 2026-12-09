@@ -6,7 +6,7 @@ import com.example.mlssearch.api.PageResponse;
 import com.example.mlssearch.domain.MlsListing;
 import com.example.mlssearch.domain.Status;
 import com.example.mlssearch.repository.ListingCatalog;
-import com.example.mlssearch.repository.memory.InMemoryListingCatalog;
+import com.example.mlssearch.support.SampleListingCatalog;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -27,7 +27,7 @@ class ListingSearchServiceTest {
     );
 
     private final ListingSearchService service = new ListingSearchService(
-            new InMemoryListingCatalog(),
+            new SampleListingCatalog(),
             FIXED_CLOCK
     );
 
@@ -467,7 +467,7 @@ class ListingSearchServiceTest {
      */
     @Test
     void sameListingIdCanExistInDifferentSources() {
-        InMemoryListingCatalog catalog = new InMemoryListingCatalog();
+        SampleListingCatalog catalog = new SampleListingCatalog();
 
         assertTrue(
                 catalog.findBySourceAndId("MLS_A", "1001").isPresent()
@@ -505,7 +505,7 @@ class ListingSearchServiceTest {
      */
     @Test
     void catalogContainsFiftyAdditionalListingsIncludingAllProvidedExamples() {
-        InMemoryListingCatalog catalog = new InMemoryListingCatalog();
+        SampleListingCatalog catalog = new SampleListingCatalog();
 
         assertEquals(64, catalog.findAll().size());
 
@@ -948,10 +948,10 @@ class ListingSearchServiceTest {
                 "98101",
                 new BigDecimal("500000"),
                 3,
-                2.0,
+                2.0f,
                 1500,
-                47.6,
-                -122.3,
+                47.6f,
+                -122.3f,
                 listedDate,
                 Status.active,
                 "Sample home"
@@ -975,10 +975,10 @@ class ListingSearchServiceTest {
                 "98101",
                 price,
                 3,
-                2.0,
+                2.0f,
                 1500,
-                47.6,
-                -122.3,
+                47.6f,
+                -122.3f,
                 LocalDate.parse("2026-12-08"),
                 Status.active,
                 "Sample home"
