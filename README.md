@@ -154,22 +154,150 @@ Example response shape:
 [ "MLS_A", "MLS_B", "MLS_C", "MLS_D" ]
 ```
 
-- `GET /api/listings/{source}/{id}` — retrieve one listing. Both source and id are required because IDs are not globally unique across feeds.
+- `GET /api/listings/{source}/{id}` — retrieve one listing. Not supported so far.
 
 ## Ranking approach
+Filtering is applied before scoring. Matching listings are ranked using two independent dimensions: budget fit and listing recency.
 
-Filtering is applied before scoring. If `targetBudget` is provided:
+### 1. Budget Fit Score
+
+When `targetBudget` is provided, it represents the buyer's maximum comfortable budget.
+Listings within budget receive a score of 100. Listings exceeding the budget receive an exponentially decreasing score.
 
 ```text
-budgetDeviation = abs(listingPrice - targetBudget) / targetBudget
-budgetFitScore  = 100 * max(0, 1 - budgetDeviation)
-recencyScore    = 100 * exp(-ageInDays / 90)
-relevanceScore  = 0.65 * budgetFitScore + 0.35 * recencyScore
+overBudgetRatio = max(0, (listingPrice - targetBudget) / targetBudget)
+budgetFitScore = 100 * exp(-BUDGET_PENALTY_FACTOR * overBudgetRatio)
 ```
 
-Scores are clamped to the `0..100` range and rounded to two decimal places. A listing at the exact target budget gets a budget-fit score of 100; a listing at least 100% away gets 0. Recency decays smoothly with a 90-day time constant. When no target budget is supplied, recency score is used as the relevance score. Ties are broken by newer `listedDate`, then `source`, then `id` for deterministic results.
+The default configuration is:
 
-This is a transparent baseline, not a learned relevance model. A production system could tune the weights using click/save/contact outcomes and add location distance, status, source quality, and personalized preferences.
+```text
+BUDGET_PENALTY_FACTOR = 2.0
+```
+
+For example, with a $1,000,000 target budget:
+
+```text
+Listing Price    Over-Budget Ratio    Budget Fit Score
+$800,000         0%                   100.00
+$1,000,000       0%                   100.00
+$1,050,000       5%                    90.48
+$1,200,000       20%                   67.03
+```
+
+This approach reflects the preference for properties within budget while progressively penalizing properties above the buyer's comfortable spending limit.
+
+### 2. Recency Score
+
+Listing freshness is calculated using exponential decay with a configurable half-life.
+
+```text
+ageInDays = max(0, daysBetween(listedDate, today))
+recencyScore = 100 * pow(0.5, ageInDays / RECENCY_HALF_LIFE_DAYS)
+```
+
+The default configuration is:
+
+```text
+RECENCY_HALF_LIFE_DAYS = 30
+```
+
+For example:
+
+```text
+Listing Age    Recency Score
+0 days         100.00
+7 days          85.05
+15 days         70.71
+30 days         50.00
+60 days         25.00
+90 days         12.50
+```
+
+Future-dated listings are treated as newly listed to prevent recency scores from exceeding 100.
+
+### 3. Final Relevance Score
+
+When a target budget is provided, the final score is a weighted combination of budget fit and recency.
+
+```text
+relevanceScore =  BUDGET_WEIGHT * budgetFitScore + RECENCY_WEIGHT * recencyScore
+```
+
+The default configuration is:
+
+```text
+BUDGET_WEIGHT  = 0.65    // 65% budget fit
+RECENCY_WEIGHT = 0.35    // 35% recency
+
+BUDGET_WEIGHT + RECENCY_WEIGHT = 1.0
+```
+
+Example:
+
+```text
+Target budget:          $1,000,000
+Listing price:          $1,050,000
+Listing age:             7 days
+
+Budget fit score:       90.48
+Recency score:          85.05
+
+Relevance score:
+    = 0.65 * 90.48 + 0.35 * 85.05
+    = 88.58
+```
+
+When no target budget is supplied, budget scoring is skipped and the recency score alone determines the relevance score.
+
+```text
+if targetBudget == null:
+    budgetFitScore = null
+    relevanceScore = recencyScore
+else:
+    relevanceScore =
+        BUDGET_WEIGHT * budgetFitScore
+        + RECENCY_WEIGHT * recencyScore
+```
+
+Both weights must be non-negative and sum to `1.0`.
+
+Scores are maintained within the `0..100` range and rounded to two decimal places for API responses. Unrounded component scores are used when calculating the final weighted score.
+
+### 4. Ranking Order
+
+Listings are sorted using the following criteria, in order:
+
+```text
+1. relevanceScore DESC
+2. listedDate     DESC NULLS LAST
+3. source         ASC  NULLS LAST
+4. id             ASC  NULLS LAST
+```
+
+This provides deterministic ranking when multiple listings have identical relevance scores and listing dates.
+
+All matching listings are scored and sorted before pagination is applied, ensuring each page reflects the global ranking.
+
+### 5. Design Considerations
+
+This is a transparent, configurable baseline rather than a learned relevance model.
+
+The ranking algorithm separates hard search filters from soft ranking preferences:
+
+```text
+Search Pipeline:
+
+1. Validate and normalize search inputs.
+2. Retrieve MLS listings.
+3. Apply hard search filters.
+4. Calculate budget fit and recency scores.
+5. Calculate the final relevance score.
+6. Sort all matching listings.
+7. Apply pagination.
+```
+
+A production system could further improve ranking by tuning weights using click, save, and contact outcomes, and incorporating additional ranking dimensions such as location distance, property type, bedroom and bathroom preferences, listing status, source quality, and personalized buyer preferences.
 
 ## Validation and error behavior
 

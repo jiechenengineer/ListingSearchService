@@ -27,7 +27,8 @@ class ListingSearchServiceTest {
     );
 
     private final ListingSearchService service = new ListingSearchService(
-            new InMemoryListingCatalog(), FIXED_CLOCK
+            new InMemoryListingCatalog(),
+            FIXED_CLOCK
     );
 
     /**
@@ -52,8 +53,11 @@ class ListingSearchServiceTest {
         assertEquals(2, result.totalPages());
         assertFalse(result.hasPrevious());
         assertTrue(result.hasNext());
-        assertEquals("Federal Way",
-                result.results().getFirst().listing().city());
+
+        assertEquals(
+                "Federal Way",
+                result.results().getFirst().listing().city()
+        );
     }
 
     /**
@@ -74,15 +78,12 @@ class ListingSearchServiceTest {
             assertNotNull(listing.address());
             assertNotNull(listing.price());
             assertNotNull(listing.bedrooms());
+
             assertTrue(Double.isFinite(item.relevanceScore()));
+            assertTrue(Double.isFinite(item.recencyScore()));
         }
     }
 
-    /**
-     * Verifies that listings are ranked globally before pagination.
-     * The same relevance scores are resolved using listing date,
-     * source, and ID.
-     */
     /**
      * Verifies that all matching listings are ranked before pagination.
      * The highest-scoring listing must appear on the first page,
@@ -91,13 +92,16 @@ class ListingSearchServiceTest {
     @Test
     void ranksAllMatchingListingsBeforeApplyingPagination() {
         MlsListing older = listing(
-                "1", "MLS_A", LocalDate.parse("2026-12-01"));
+                "1", "MLS_A", LocalDate.parse("2026-12-01")
+        );
 
         MlsListing newer = listing(
-                "2", "MLS_A", LocalDate.parse("2026-12-07"));
+                "2", "MLS_A", LocalDate.parse("2026-12-07")
+        );
 
         MlsListing newest = listing(
-                "3", "MLS_A", LocalDate.parse("2026-12-08"));
+                "3", "MLS_A", LocalDate.parse("2026-12-08")
+        );
 
         // Deliberately provide listings in reverse ranking order.
         ListingSearchService rankingService =
@@ -118,11 +122,15 @@ class ListingSearchServiceTest {
         assertEquals(3, firstPage.totalElements());
         assertEquals(3, firstPage.totalPages());
 
-        assertEquals("3",
-                firstPage.results().getFirst().listing().id());
+        assertEquals(
+                "3",
+                firstPage.results().getFirst().listing().id()
+        );
 
-        assertEquals("2",
-                secondPage.results().getFirst().listing().id());
+        assertEquals(
+                "2",
+                secondPage.results().getFirst().listing().id()
+        );
 
         assertTrue(
                 firstPage.results().getFirst().relevanceScore()
@@ -134,30 +142,25 @@ class ListingSearchServiceTest {
     }
 
     /**
-     * Verifies that equal relevance scores are ordered by
-     * newest listing date first.
+     * Verifies that newer listings receive higher recency scores.
      */
     @Test
     void newerListingReceivesHigherRelevanceScore() {
         MlsListing older = listing(
-                "1", "MLS_A", LocalDate.parse("2026-12-01"));
+                "1", "MLS_A", LocalDate.parse("2026-12-01")
+        );
 
         MlsListing newer = listing(
-                "2", "MLS_A", LocalDate.parse("2026-12-07"));
+                "2", "MLS_A", LocalDate.parse("2026-12-07")
+        );
 
         ListingSearchService rankingService =
                 createService(List.of(older, newer));
 
         PageResponse<ListingSearchResult> result =
                 rankingService.search(
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        new BigDecimal("500000"),
-                        0,
-                        10
+                        null, null, null, null, null,
+                        new BigDecimal("500000"), 0, 10
                 );
 
         assertEquals(
@@ -211,12 +214,14 @@ class ListingSearchServiceTest {
      */
     @Test
     void rejectsMinPriceGreaterThanMaxPrice() {
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
                         new BigDecimal("800000"),
                         new BigDecimal("400000"),
                         null, null, null, null, 0, 10
-                ));
+                )
+        );
     }
 
     /**
@@ -224,10 +229,12 @@ class ListingSearchServiceTest {
      */
     @Test
     void rejectsZeroPageSize() {
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
                         null, null, null, null, null, null, 0, 0
-                ));
+                )
+        );
     }
 
     /**
@@ -235,35 +242,53 @@ class ListingSearchServiceTest {
      */
     @Test
     void rejectsNegativePricesBedroomsAndNonPositiveBudget() {
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
                         new BigDecimal("-1"), null,
-                        null, null, null, null, 0, 10));
+                        null, null, null, null, 0, 10
+                )
+        );
 
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
                         null, new BigDecimal("-1"),
-                        null, null, null, null, 0, 10));
+                        null, null, null, null, 0, 10
+                )
+        );
 
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
                         null, null, -1,
-                        null, null, null, 0, 10));
+                        null, null, null, 0, 10
+                )
+        );
 
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
                         null, null, null,
-                        null, null, BigDecimal.ZERO, 0, 10));
+                        null, null, BigDecimal.ZERO, 0, 10
+                )
+        );
 
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
                         null, null, null,
-                        "c".repeat(101), null, null, 0, 10));
+                        "c".repeat(101), null, null, 0, 10
+                )
+        );
 
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
                         null, null, null,
-                        null, "k".repeat(201), null, 0, 10));
+                        null, "k".repeat(201), null, 0, 10
+                )
+        );
     }
 
     /**
@@ -271,17 +296,24 @@ class ListingSearchServiceTest {
      */
     @Test
     void rejectsNegativePageAndPageSizeAboveLimit() {
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
-                        null, null, null, null, null, null, -1, 10));
+                        null, null, null, null, null, null, -1, 10
+                )
+        );
 
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
-                        null, null, null, null, null, null, 0, 101));
+                        null, null, null, null, null, null, 0, 101
+                )
+        );
     }
 
     /**
      * Rejects extreme, blank, and overflow-inducing request values.
+     * Also verifies specific validation error messages.
      */
     @Test
     void rejectsExtremeAndBlankInputsWithSpecificErrors() {
@@ -292,7 +324,11 @@ class ListingSearchServiceTest {
                         null, null, null, null, null, 0, 10
                 )
         );
-        assertEquals("minPrice is too large.", hugeMinimum.getMessage());
+
+        assertEquals(
+                "minPrice is too large.",
+                hugeMinimum.getMessage()
+        );
 
         InvalidSearchException hugeMaximum = assertThrows(
                 InvalidSearchException.class,
@@ -301,19 +337,45 @@ class ListingSearchServiceTest {
                         null, null, null, null, 0, 10
                 )
         );
-        assertEquals("maxPrice is too large.", hugeMaximum.getMessage());
 
-        assertThrows(InvalidSearchException.class,
-                () -> service.search(
-                        null, null, 101, null, null, null, 0, 10));
+        assertEquals(
+                "maxPrice is too large.",
+                hugeMaximum.getMessage()
+        );
 
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
-                        null, null, null, "   ", null, null, 0, 10));
+                        null, null, 101,
+                        null, null, null, 0, 10
+                )
+        );
 
-        assertThrows(InvalidSearchException.class,
+        InvalidSearchException blankCity = assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
-                        null, null, null, null, " \t ", null, 0, 10));
+                        null, null, null,
+                        "   ", null, null, 0, 10
+                )
+        );
+
+        assertEquals(
+                "city must not be blank.",
+                blankCity.getMessage()
+        );
+
+        InvalidSearchException blankKeyword = assertThrows(
+                InvalidSearchException.class,
+                () -> service.search(
+                        null, null, null,
+                        null, " \t ", null, 0, 10
+                )
+        );
+
+        assertEquals(
+                "keyword must not be blank.",
+                blankKeyword.getMessage()
+        );
 
         InvalidSearchException hugeBudget = assertThrows(
                 InvalidSearchException.class,
@@ -322,7 +384,11 @@ class ListingSearchServiceTest {
                         new BigDecimal("1E+100"), 0, 10
                 )
         );
-        assertEquals("targetBudget is too large.", hugeBudget.getMessage());
+
+        assertEquals(
+                "targetBudget is too large.",
+                hugeBudget.getMessage()
+        );
 
         InvalidSearchException excessiveOffset = assertThrows(
                 InvalidSearchException.class,
@@ -331,16 +397,25 @@ class ListingSearchServiceTest {
                         null, Integer.MAX_VALUE, 100
                 )
         );
-        assertEquals("Requested page is too large.",
-                excessiveOffset.getMessage());
 
-        assertThrows(InvalidSearchException.class,
-                () -> service.search(
-                        null, null, null, null, null, null, null, 10));
+        assertEquals(
+                "Requested page is too large.",
+                excessiveOffset.getMessage()
+        );
 
-        assertThrows(InvalidSearchException.class,
+        assertThrows(
+                InvalidSearchException.class,
                 () -> service.search(
-                        null, null, null, null, null, null, 0, null));
+                        null, null, null, null, null, null, null, 10
+                )
+        );
+
+        assertThrows(
+                InvalidSearchException.class,
+                () -> service.search(
+                        null, null, null, null, null, null, 0, null
+                )
+        );
     }
 
     /**
@@ -420,8 +495,13 @@ class ListingSearchServiceTest {
     void sameListingIdCanExistInDifferentSources() {
         InMemoryListingCatalog catalog = new InMemoryListingCatalog();
 
-        assertTrue(catalog.findBySourceAndId("MLS_A", "1001").isPresent());
-        assertTrue(catalog.findBySourceAndId("MLS_B", "1001B").isPresent());
+        assertTrue(
+                catalog.findBySourceAndId("MLS_A", "1001").isPresent()
+        );
+
+        assertTrue(
+                catalog.findBySourceAndId("MLS_B", "1001B").isPresent()
+        );
     }
 
     /**
@@ -433,8 +513,10 @@ class ListingSearchServiceTest {
         assertEquals(Status.pending, Status.fromValue("PENDING"));
         assertEquals(Status.sold, Status.fromValue("sold"));
 
-        assertThrows(IllegalArgumentException.class,
-                () -> Status.fromValue("withdrawn"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Status.fromValue("withdrawn")
+        );
 
         assertEquals(
                 List.of("active", "pending", "sold"),
@@ -452,18 +534,297 @@ class ListingSearchServiceTest {
         InMemoryListingCatalog catalog = new InMemoryListingCatalog();
 
         assertEquals(64, catalog.findAll().size());
-        assertTrue(catalog.findBySourceAndId("MLS_A", "A1").isPresent());
-        assertTrue(catalog.findBySourceAndId("MLS_B", "B11").isPresent());
+
+        assertTrue(
+                catalog.findBySourceAndId("MLS_A", "A1").isPresent()
+        );
+
+        assertTrue(
+                catalog.findBySourceAndId("MLS_B", "B11").isPresent()
+        );
 
         assertEquals(
                 Status.pending,
                 catalog.findBySourceAndId("MLS_A", "A7")
-                        .orElseThrow().status()
+                        .orElseThrow()
+                        .status()
         );
 
-        assertTrue(catalog.findAll().stream()
-                .anyMatch(listing -> listing.status() == Status.sold));
+        assertTrue(
+                catalog.findAll().stream()
+                        .anyMatch(listing -> listing.status() == Status.sold)
+        );
     }
+
+    // -------------------------------------------------------------------------
+    // New tests for validation, normalization, and scoring behavior
+    // -------------------------------------------------------------------------
+
+    /**
+     * Verifies all invalid inputs are rejected before catalog access.
+     *
+     * This ensures request validation happens once before retrieving
+     * or scoring individual listings.
+     */
+    @Test
+    void validatesAllInputsBeforeAccessingCatalog() {
+        CountingListingCatalog catalog =
+                new CountingListingCatalog(
+                        List.of(listing("1", "MLS_A"))
+                );
+
+        ListingSearchService testService =
+                new ListingSearchService(catalog, FIXED_CLOCK);
+
+        // Invalid minimum price.
+        assertThrows(
+                InvalidSearchException.class,
+                () -> testService.search(
+                        new BigDecimal("-1"), null,
+                        null, null, null, null, 0, 10
+                )
+        );
+
+        // Blank city.
+        assertThrows(
+                InvalidSearchException.class,
+                () -> testService.search(
+                        null, null, null,
+                        "   ", null, null, 0, 10
+                )
+        );
+
+        // Blank keyword.
+        assertThrows(
+                InvalidSearchException.class,
+                () -> testService.search(
+                        null, null, null,
+                        null, "   ", null, 0, 10
+                )
+        );
+
+        // Invalid target budget.
+        assertThrows(
+                InvalidSearchException.class,
+                () -> testService.search(
+                        null, null, null,
+                        null, null, BigDecimal.ZERO, 0, 10
+                )
+        );
+
+        // Invalid pagination.
+        assertThrows(
+                InvalidSearchException.class,
+                () -> testService.search(
+                        null, null, null,
+                        null, null, null, 0, 0
+                )
+        );
+
+        // No invalid request should access the catalog.
+        assertEquals(0, catalog.findAllCalls);
+        assertEquals(0, catalog.findBySourceAndIdCalls);
+    }
+
+    /**
+     * Verifies city and keyword values are normalized before filtering.
+     */
+    @Test
+    void trimsCityAndNormalizesKeywordBeforeFiltering() {
+        ListingSearchService testService =
+                createService(List.of(listing("1", "MLS_A")));
+
+        PageResponse<ListingSearchResult> result = testService.search(
+                null,
+                null,
+                null,
+                "  sEaTtLe  ",
+                "  SAMPLE  ",
+                null,
+                0,
+                10
+        );
+
+        assertEquals(1, result.totalElements());
+        assertEquals(1, result.results().size());
+
+        assertEquals(
+                "1",
+                result.results().getFirst().listing().id()
+        );
+    }
+
+    /**
+     * Verifies that a null target budget disables budget scoring
+     * and uses recency as the final relevance score.
+     */
+    @Test
+    void usesRecencyScoreOnlyWhenTargetBudgetIsNull() {
+        MlsListing oldListing = listing(
+                "1",
+                "MLS_A",
+                LocalDate.parse("2026-09-09")
+        );
+
+        ListingSearchService testService =
+                createService(List.of(oldListing));
+
+        PageResponse<ListingSearchResult> result = testService.search(
+                null, null, null,
+                null, null, null,
+                0, 10
+        );
+
+        ListingSearchResult scored = result.results().getFirst();
+
+        assertNull(scored.budgetFitScore());
+
+        // Exactly 90 days old with a 90-day exponential decay constant.
+        assertEquals(36.79, scored.recencyScore(), 0.01);
+
+        assertEquals(
+                scored.recencyScore(),
+                scored.relevanceScore()
+        );
+    }
+
+    /**
+     * Verifies the final relevance score is calculated using
+     * the configured budget and recency weights.
+     */
+    @Test
+    void calculatesWeightedRelevanceScoreCorrectly() {
+        MlsListing currentListing = listing(
+                "1",
+                "MLS_A",
+                LocalDate.parse("2026-12-08")
+        );
+
+        ListingSearchService testService =
+                createService(List.of(currentListing));
+
+        PageResponse<ListingSearchResult> result = testService.search(
+                null,
+                null,
+                null,
+                null,
+                null,
+                new BigDecimal("1000000"),
+                0,
+                10
+        );
+
+        ListingSearchResult scored = result.results().getFirst();
+
+        // Listing price: $500,000.
+        // Target budget: $1,000,000.
+        // Budget fit: 50.
+        assertEquals(50.0, scored.budgetFitScore(), 0.001);
+
+        // Listing age: 0 days.
+        // Recency score: 100.
+        assertEquals(100.0, scored.recencyScore(), 0.001);
+
+        // 50 * 0.65 + 100 * 0.35 = 67.5.
+        assertEquals(67.50, scored.relevanceScore(), 0.001);
+    }
+
+    /**
+     * Verifies that listings above and below the target budget
+     * receive equal scores for equal percentage deviations.
+     */
+    @Test
+    void budgetFitScoreTreatsPriceDeviationsSymmetrically() {
+        MlsListing belowBudget = listingWithPrice(
+                "1",
+                "MLS_A",
+                new BigDecimal("900000")
+        );
+
+        MlsListing aboveBudget = listingWithPrice(
+                "2",
+                "MLS_A",
+                new BigDecimal("1100000")
+        );
+
+        ListingSearchService testService =
+                createService(List.of(belowBudget, aboveBudget));
+
+        PageResponse<ListingSearchResult> result = testService.search(
+                null,
+                null,
+                null,
+                null,
+                null,
+                new BigDecimal("1000000"),
+                0,
+                10
+        );
+
+        assertEquals(2, result.results().size());
+
+        for (ListingSearchResult scored : result.results()) {
+            assertEquals(90.0, scored.budgetFitScore(), 0.001);
+        }
+    }
+
+    /**
+     * Verifies future-dated listings never receive a recency score
+     * greater than 100.
+     */
+    @Test
+    void futureListingDateDoesNotProduceRecencyAbove100() {
+        MlsListing futureListing = listing(
+                "1",
+                "MLS_A",
+                LocalDate.parse("2026-12-15")
+        );
+
+        ListingSearchService testService =
+                createService(List.of(futureListing));
+
+        PageResponse<ListingSearchResult> result = testService.search(
+                null, null, null,
+                null, null, null,
+                0, 10
+        );
+
+        ListingSearchResult scored = result.results().getFirst();
+
+        assertEquals(100.0, scored.recencyScore(), 0.001);
+        assertEquals(100.0, scored.relevanceScore(), 0.001);
+    }
+
+    /**
+     * Verifies listings with missing listing dates receive
+     * a recency score of zero.
+     */
+    @Test
+    void nullListingDateReceivesZeroRecencyScore() {
+        MlsListing listingWithNullDate = listing(
+                "1",
+                "MLS_A",
+                null
+        );
+
+        ListingSearchService testService =
+                createService(List.of(listingWithNullDate));
+
+        PageResponse<ListingSearchResult> result = testService.search(
+                null, null, null,
+                null, null, null,
+                0, 10
+        );
+
+        ListingSearchResult scored = result.results().getFirst();
+
+        assertEquals(0.0, scored.recencyScore(), 0.001);
+        assertEquals(0.0, scored.relevanceScore(), 0.001);
+    }
+
+    // -------------------------------------------------------------------------
+    // Test helpers
+    // -------------------------------------------------------------------------
 
     /**
      * Creates a service with a custom catalog for ranking tests.
@@ -472,6 +833,7 @@ class ListingSearchServiceTest {
             List<MlsListing> listings
     ) {
         ListingCatalog catalog = new ListingCatalog() {
+
             @Override
             public List<MlsListing> findAll() {
                 return listings;
@@ -479,11 +841,13 @@ class ListingSearchServiceTest {
 
             @Override
             public Optional<MlsListing> findBySourceAndId(
-                    String source, String id
+                    String source,
+                    String id
             ) {
                 return listings.stream()
-                        .filter(l -> l.source().equals(source)
-                                && l.id().equals(id))
+                        .filter(listing ->
+                                listing.source().equals(source)
+                                        && listing.id().equals(id))
                         .findFirst();
             }
         };
@@ -495,14 +859,20 @@ class ListingSearchServiceTest {
      * Creates a listing with a fixed date for deterministic tie tests.
      */
     private static MlsListing listing(String id, String source) {
-        return listing(id, source, LocalDate.parse("2026-12-01"));
+        return listing(
+                id,
+                source,
+                LocalDate.parse("2026-12-01")
+        );
     }
 
     /**
      * Creates a listing with a specified listing date.
      */
     private static MlsListing listing(
-            String id, String source, LocalDate listedDate
+            String id,
+            String source,
+            LocalDate listedDate
     ) {
         return new MlsListing(
                 id,
@@ -521,5 +891,67 @@ class ListingSearchServiceTest {
                 Status.active,
                 "Sample home"
         );
+    }
+
+    /**
+     * Creates a listing with a custom price.
+     */
+    private static MlsListing listingWithPrice(
+            String id,
+            String source,
+            BigDecimal price
+    ) {
+        return new MlsListing(
+                id,
+                source,
+                "1 Main St",
+                "Seattle",
+                "WA",
+                "98101",
+                price,
+                3,
+                2.0,
+                1500,
+                47.6,
+                -122.3,
+                LocalDate.parse("2026-12-08"),
+                Status.active,
+                "Sample home"
+        );
+    }
+
+    /**
+     * Catalog implementation that tracks access for validation tests.
+     */
+    private static class CountingListingCatalog implements ListingCatalog {
+
+        private final List<MlsListing> listings;
+
+        private int findAllCalls;
+        private int findBySourceAndIdCalls;
+
+        private CountingListingCatalog(List<MlsListing> listings) {
+            this.listings = listings;
+        }
+
+        @Override
+        public List<MlsListing> findAll() {
+            findAllCalls++;
+            return listings;
+        }
+
+        @Override
+        public Optional<MlsListing> findBySourceAndId(
+                String source,
+                String id
+        ) {
+            findBySourceAndIdCalls++;
+
+            return listings.stream()
+                    .filter(listing ->
+                            listing.source().equals(source)
+                                    && listing.id().equals(id))
+                    .findFirst();
+        }
     }
 }
