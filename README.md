@@ -6,11 +6,10 @@ The application registers a UTC `Clock` bean (`TimeConfiguration`) and injects i
 
 ## Requirements
 
-- JDK 21 (or newer)
-- Apache Maven 3.6.3+
+- JDK 21 or newer
+- Apache Maven 3.6.3 or newer
 
-
-## Run locally
+## Run Locally
 
 From the project root:
 
@@ -18,15 +17,19 @@ From the project root:
 mvn spring-boot:run
 ```
 
-Open <http://localhost:8080>.
+Open the browser-based search application:
 
-Run the tests:
+<http://localhost:8080>
+
+Run the automated tests:
 
 ```bash
 mvn test
 ```
-## To clean
-From the project root:
+
+## Build and Install
+
+Clean the project and install the application:
 
 ```bash
 mvn clean install
@@ -36,13 +39,17 @@ Build an executable JAR:
 
 ```bash
 mvn clean package
+```
 
+Run the executable JAR:
+
+```bash
 java -jar target/mls-listing-search-1.0.0.jar
 ```
 
-## Project structure
+## Project Structure
 
-The Java source uses packages organized by responsibility. Keep HTTP concerns at the edge, search behavior in the service layer, and listing data types independent of Spring.
+The Java source uses packages organized by responsibility. HTTP concerns stay at the edge, search behavior belongs in the service layer, and listing data types remain independent of Spring.
 
 ```text
 src/main/java/com/example/mlssearch/
@@ -60,9 +67,36 @@ src/test/java/com/example/mlssearch/
 └── service/                         # Filtering, scoring, validation, and pagination tests
 ```
 
-`api` should contain request/response contracts, controllers, and HTTP exception handling; it should delegate rather than implement ranking or data storage. `service` should contain application operations and business rules. `domain` should hold framework-independent listing concepts. `repository` defines the catalog boundary; implementations belong in a named adapter subpackage such as `repository.memory` or a future `repository.sql`. `config` is reserved for Spring wiring and shared infrastructure configuration. Tests mirror these responsibilities so each component can be checked in isolation.
+Package responsibilities:
+
+- `api` contains request/response contracts, controllers, and HTTP exception handling. Controllers delegate search logic rather than implementing ranking or data storage.
+- `service` contains application operations, search behavior, validation, relevance scoring, and pagination.
+- `domain` holds framework-independent listing concepts.
+- `repository` defines the catalog boundary. Implementations belong in named adapter subpackages such as `repository.memory` or a future `repository.sql`.
+- `config` is reserved for Spring wiring and shared infrastructure configuration.
+
+Tests mirror these responsibilities so each component can be checked independently.
+
+## Browser UI
+
+Open <http://localhost:8080> to access the listing search page.
+
+The search interface supports:
+
+- Numeric inputs for minimum price, maximum price, minimum bedrooms, and target budget.
+- Text inputs for city and description keyword.
+- A search action connected to the backend REST API.
+- Ranked listing results showing, at minimum, address, price, bedrooms, and relevance score.
+- Previous/Next pagination controls and current-page information.
+- A loading indicator while search requests are running.
+- A clear no-results message when no listings match the search criteria.
+- An error message when a request fails or the server returns a validation error.
+
+Changing search criteria should start a new search from page 0.
 
 ## Search API
+
+### Search Listings
 
 `GET /api/listings/search`
 
@@ -73,11 +107,15 @@ src/test/java/com/example/mlssearch/
 | `minBedrooms` | integer | Minimum bedroom count (inclusive) |
 | `city` | string | Case-insensitive exact city match |
 | `keyword` | string | Case-insensitive substring match against `description` only |
-| `targetBudget` | decimal | Budget used for ranking; must be greater than zero |
+| `targetBudget` | decimal | Target budget used for relevance ranking; must be greater than zero |
 | `page` | integer | Zero-based page number; default `0` |
 | `pageSize` | integer | Results per page, from `1` to `100`; default `10` |
 
-Example:
+All search filters are optional. A null or blank city or keyword disables the corresponding filter.
+
+Price boundaries are inclusive. City matching is exact rather than partial, and keyword matching searches listing descriptions only.
+
+Example request:
 
 ```bash
 curl 'http://localhost:8080/api/listings/search?minPrice=200000&maxPrice=1000000&minBedrooms=3&city=Springfield&keyword=kitchen&targetBudget=650000&page=0&pageSize=5'
@@ -87,144 +125,199 @@ Example response shape:
 
 ```json
 {
-  "results" : [ {
-    "listing" : {
-      "id" : "A2",
-      "source" : "MLS_A",
-      "address" : "456 Oak Ave",
-      "city" : "Springfield",
-      "state" : "VA",
-      "zip" : "22150",
-      "price" : 525000,
-      "bedrooms" : 3,
-      "bathrooms" : 2.0,
-      "sqft" : 1450,
-      "latitude" : 38.7791,
-      "longitude" : -77.1901,
-      "listedDate" : "2026-09-02",
-      "status" : "active",
-      "description" : "Updated kitchen, fenced yard, close to schools."
+  "results": [
+    {
+      "listing": {
+        "id": "A2",
+        "source": "MLS_A",
+        "address": "456 Oak Ave",
+        "city": "Springfield",
+        "state": "VA",
+        "zip": "22150",
+        "price": 525000,
+        "bedrooms": 3,
+        "bathrooms": 2.0,
+        "sqft": 1450,
+        "latitude": 38.7791,
+        "longitude": -77.1901,
+        "listedDate": "2026-09-02",
+        "status": "active",
+        "description": "Updated kitchen, fenced yard, close to schools."
+      },
+      "relevanceScore": 64.28,
+      "budgetFitScore": 80.77,
+      "recencyScore": 33.66
     },
-    "relevanceScore" : 64.28,
-    "budgetFitScore" : 80.77,
-    "recencyScore" : 33.66
-  }, {
-    "listing" : {
-      "id" : "B8",
-      "source" : "MLS_B",
-      "address" : "456 Oak Avenue",
-      "city" : "Springfield",
-      "state" : "VA",
-      "zip" : "22151",
-      "price" : 527500,
-      "bedrooms" : 3,
-      "bathrooms" : 2.0,
-      "sqft" : 1450,
-      "latitude" : 38.7791,
-      "longitude" : -77.1901,
-      "listedDate" : "2026-08-30",
-      "status" : "sold",
-      "description" : "Renovated kitchen, fenced backyard, near schools."
-    },
-    "relevanceScore" : 64.14,
-    "budgetFitScore" : 81.15,
-    "recencyScore" : 32.56
-  } ],
-  "page" : 0,
-  "pageSize" : 5,
-  "totalElements" : 2,
-  "totalPages" : 1,
-  "hasPrevious" : false,
-  "hasNext" : false
+    {
+      "listing": {
+        "id": "B8",
+        "source": "MLS_B",
+        "address": "456 Oak Avenue",
+        "city": "Springfield",
+        "state": "VA",
+        "zip": "22151",
+        "price": 527500,
+        "bedrooms": 3,
+        "bathrooms": 2.0,
+        "sqft": 1450,
+        "latitude": 38.7791,
+        "longitude": -77.1901,
+        "listedDate": "2026-08-30",
+        "status": "sold",
+        "description": "Renovated kitchen, fenced backyard, near schools."
+      },
+      "relevanceScore": 64.14,
+      "budgetFitScore": 81.15,
+      "recencyScore": 32.56
+    }
+  ],
+  "page": 0,
+  "pageSize": 5,
+  "totalElements": 2,
+  "totalPages": 1,
+  "hasPrevious": false,
+  "hasNext": false
 }
 ```
 
-Other sample endpoints:
+The example relevance scores assume a reference date of December 9, 2026 (UTC).
 
-- `GET /api/listings/sources` — distinct source names.
-- Example:
+### Other Endpoints
+
+**List available MLS sources**
+
+`GET /api/listings/sources`
+
+Returns distinct source identifiers in sorted order.
+
+Example:
 
 ```bash
 curl 'http://localhost:8080/api/listings/sources'
 ```
 
+Example response:
+
+```json
+[
+  "MLS_A",
+  "MLS_B",
+  "MLS_C",
+  "MLS_D"
+]
+```
+
+**Retrieve a listing**
+
+`GET /api/listings/{source}/{id}`
+
+Retrieves one listing using its MLS source and source-specific ID. Both parameters are required because different MLS providers may reuse listing IDs.
+
+Example:
+
+```bash
+curl 'http://localhost:8080/api/listings/MLS_A/1001'
+```
 Example response shape:
 
 ```json
-[ "MLS_A", "MLS_B", "MLS_C", "MLS_D" ]
+{
+  "id" : "1001",
+  "source" : "MLS_A",
+  "address" : "3128 SW Example Street",
+  "city" : "Federal Way",
+  "state" : "WA",
+  "zip" : "98023",
+  "price" : 625000,
+  "bedrooms" : 4,
+  "bathrooms" : 2.5,
+  "sqft" : 2240,
+  "latitude" : 47.2912,
+  "longitude" : -122.3612,
+  "listedDate" : "2026-11-29",
+  "status" : "sold",
+  "description" : "Updated craftsman home with remodeled kitchen, open living area, fenced yard, and two-car garage."
+}
 ```
+Returns HTTP 404 if the requested listing does not exist.
 
-- `GET /api/listings/{source}/{id}` — retrieve one listing. Not supported so far.
+## Ranking Approach
 
-## Ranking approach
 Filtering is applied before scoring. Matching listings are ranked using two independent dimensions: budget fit and listing recency.
+
+The scoring algorithm is a lightweight heuristic designed to be transparent, deterministic, and easy to explain and test.
 
 ### 1. Budget Fit Score
 
-When `targetBudget` is provided, it represents the buyer's maximum comfortable budget.
-Listings within budget receive a score of 100. Listings exceeding the budget receive an exponentially decreasing score.
+When `targetBudget` is provided, it represents the buyer's target or ideal budget.
+
+Budget fit uses a symmetric linear penalty based on the relative difference between the listing price and the target budget.
 
 ```text
-overBudgetRatio = max(0, (listingPrice - targetBudget) / targetBudget)
-budgetFitScore = 100 * exp(-BUDGET_PENALTY_FACTOR * overBudgetRatio)
+relativeDeviation = abs(listingPrice - targetBudget) / targetBudget
+
+budgetFitScore = max(0, 100 * (1 - relativeDeviation))
 ```
 
-The default configuration is:
+For example, with a target budget of $1,000,000:
 
-```text
-BUDGET_PENALTY_FACTOR = 2.0
-```
+| Listing Price | Relative Deviation | Budget Fit Score |
+|---:|---:|---:|
+| $800,000 | 20% | 80.00 |
+| $1,000,000 | 0% | 100.00 |
+| $1,050,000 | 5% | 95.00 |
+| $1,200,000 | 20% | 80.00 |
 
-For example, with a $1,000,000 target budget:
+Listings priced exactly at the target budget receive the maximum score of 100. Listings both above and below the target budget receive proportionally lower scores.
 
-```text
-Listing Price    Over-Budget Ratio    Budget Fit Score
-$800,000         0%                   100.00
-$1,000,000       0%                   100.00
-$1,050,000       5%                    90.48
-$1,200,000       20%                   67.03
-```
+The score cannot fall below zero.
 
-This approach reflects the preference for properties within budget while progressively penalizing properties above the buyer's comfortable spending limit.
+**Trade-off:** The symmetric linear penalty is simple and treats equally large percentage deviations above and below the target budget consistently. However, some buyers may be more tolerant of properties below budget than properties above budget. The formula does not model that preference separately.
 
 ### 2. Recency Score
 
-Listing freshness is calculated using exponential decay with a configurable half-life.
+Listing freshness uses exponential decay with a 90-day decay constant.
 
 ```text
-ageInDays = max(0, daysBetween(listedDate, today))
-recencyScore = 100 * pow(0.5, ageInDays / RECENCY_HALF_LIFE_DAYS)
+ageDays = max(0, daysBetween(listedDate, today))
+
+recencyScore = 100 * exp(-ageDays / RECENCY_DECAY_DAYS)
 ```
 
-The default configuration is:
+The implementation uses:
 
 ```text
-RECENCY_HALF_LIFE_DAYS = 30
+RECENCY_DECAY_DAYS = 90.0
 ```
 
 For example:
 
-```text
-Listing Age    Recency Score
-0 days         100.00
-7 days          85.05
-15 days         70.71
-30 days         50.00
-60 days         25.00
-90 days         12.50
-```
+| Listing Age | Recency Score |
+|---:|---:|
+| 0 days | 100.00 |
+| 7 days | 92.52 |
+| 15 days | 84.65 |
+| 30 days | 71.65 |
+| 60 days | 51.34 |
+| 90 days | 36.79 |
 
-Future-dated listings are treated as newly listed to prevent recency scores from exceeding 100.
+A 90-day decay constant means a listing receives approximately 36.79% of its original recency score after 90 days.
+
+Future-dated listings are treated as newly listed to prevent recency scores from exceeding 100. Listings with missing dates receive a recency score of zero.
+
+**Trade-off:** Exponential decay provides a smooth and predictable reduction in relevance as listings become older. The 90-day decay constant is a fixed heuristic rather than a value learned from user behavior or historical search data.
 
 ### 3. Final Relevance Score
 
-When a target budget is provided, the final score is a weighted combination of budget fit and recency.
+When a target budget is provided, the final relevance score combines budget fit and recency.
 
 ```text
-relevanceScore =  BUDGET_WEIGHT * budgetFitScore + RECENCY_WEIGHT * recencyScore
+relevanceScore =
+    BUDGET_WEIGHT * budgetFitScore
+    + RECENCY_WEIGHT * recencyScore
 ```
 
-The default configuration is:
+The implementation uses:
 
 ```text
 BUDGET_WEIGHT  = 0.65    // 65% budget fit
@@ -240,12 +333,12 @@ Target budget:          $1,000,000
 Listing price:          $1,050,000
 Listing age:             7 days
 
-Budget fit score:       90.48
-Recency score:          85.05
+Budget fit score:       95.00
+Recency score:          92.52
 
 Relevance score:
-    = 0.65 * 90.48 + 0.35 * 85.05
-    = 88.58
+    = 0.65 * 95.00 + 0.35 * 92.52
+    = 94.13
 ```
 
 When no target budget is supplied, budget scoring is skipped and the recency score alone determines the relevance score.
@@ -260,9 +353,11 @@ else:
         + RECENCY_WEIGHT * recencyScore
 ```
 
-Both weights must be non-negative and sum to `1.0`.
+The budget and recency weights are fixed implementation constants, selected to sum to `1.0`. Scores are maintained within the `0..100` range, assuming valid listing data, and rounded to two decimal places for API responses.
 
-Scores are maintained within the `0..100` range and rounded to two decimal places for API responses. Unrounded component scores are used when calculating the final weighted score.
+The final weighted relevance score is calculated using unrounded intermediate values. The returned relevance score is rounded before sorting, so listings whose unrounded scores differ slightly can become tied after rounding and be ordered by the secondary ranking criteria.
+
+**Trade-off:** Giving budget fit a higher weight prioritizes affordability relative to the target budget while still giving recent listings a meaningful ranking advantage. The weights are heuristic choices and could be adjusted based on actual user preferences or observed search behavior.
 
 ### 4. Ranking Order
 
@@ -275,21 +370,85 @@ Listings are sorted using the following criteria, in order:
 4. id             ASC  NULLS LAST
 ```
 
-This provides deterministic ranking when multiple listings have identical relevance scores and listing dates.
+This provides deterministic ranking when multiple listings have identical relevance scores.
 
-All matching listings are scored and sorted before pagination is applied, ensuring each page reflects the global ranking.
+Missing listing dates receive a recency score of zero and are placed after dated listings when other ranking values are equal.
+
+All matching listings are scored and sorted before pagination is applied, ensuring each page reflects the global ranking rather than the ranking of an individual subset.
+
+## Pagination
+
+Pagination is zero-based:
+
+- The first page is page `0`.
+- The default page is `0`.
+- The default page size is `10`.
+- Page size must be between `1` and `100`.
+- The response includes total elements, total pages, `hasPrevious`, and `hasNext`.
+
+A page beyond the available results returns an empty result list rather than throwing an exception.
+
+When there are no matching listings, the API returns zero total elements and zero total pages.
+
+Changing search criteria in the UI should reset pagination to page `0`.
+
+**Trade-off:** Sorting all matching results before pagination ensures globally correct relevance ranking. Bounded page sizes prevent excessively large individual responses. However, the current implementation retrieves and processes the complete in-memory catalog for each search request.
+
+## Validation and Error Handling
+
+The application validates search parameters before accessing the catalog or calculating relevance scores.
+
+Validation includes:
+
+- Minimum and maximum prices must be non-negative.
+- Minimum price cannot exceed maximum price.
+- Price and target budget cannot exceed the supported maximum value.
+- Target budget must be greater than zero when provided.
+- Minimum bedrooms must be between `0` and `100`.
+- City must contain no more than `100` characters.
+- Keyword must contain no more than `200` characters.
+- Page index must be non-negative.
+- Page size must be between `1` and `100`.
+- Requested page offsets must not exceed the supported integer range.
+
+Invalid search parameters cause the service to throw `InvalidSearchException`.
+
+The `ApiExceptionHandler` maps expected request failures and unexpected exceptions into structured JSON error responses.
+
+| Scenario | HTTP Status |
+|---|---:|
+| Invalid price range | 400 Bad Request |
+| Negative price | 400 Bad Request |
+| Invalid target budget | 400 Bad Request |
+| Invalid bedroom count | 400 Bad Request |
+| Invalid page or page size | 400 Bad Request |
+| Malformed numeric query parameter | 400 Bad Request |
+| Missing required request parameter | 400 Bad Request |
+| Listing not found | 404 Not Found |
+| Invalid catalog data or unexpected server error | 500 Internal Server Error |
+
+Error responses contain a timestamp, HTTP status, error description, message, and request path.
+
+Unexpected server errors return a generic message rather than exposing internal exception details or stack traces.
+
+A valid search that produces no matching listings returns HTTP 200 with an empty result list. This is not treated as an invalid request.
+
+The browser UI displays an appropriate no-results message rather than silently presenting an empty page.
+
+**Trade-off:** Fail-fast validation and consistent error responses make failures explicit and predictable. The service reports the first encountered validation error instead of collecting all invalid parameters into one response. This keeps validation logic straightforward, although clients may need another request to discover additional invalid inputs.
 
 ## Design Decisions and Trade-offs
 
-The implementation prioritizes predictable search behavior, understandable relevance scoring, clear validation, and a simple REST API. The following trade-offs were made.
+The implementation prioritizes predictable search behavior, understandable relevance scoring, clear validation, and a simple REST API.
 
 ### 1. Optional Search Filters
 
-- All search filters are optional. A null or blank city or keyword disables that filter.
+- All search filters are optional.
+- A null or blank city or keyword disables its respective filter.
 - City matching is case-insensitive but exact, rather than partial.
 - Keyword matching is case-insensitive and searches listing descriptions only.
 
-**Trade-off:** This provides a flexible and predictable API without requiring users to supply a city. However, exact city matching and description-only keyword searches are less flexible than fuzzy, partial, or multi-field search.
+**Trade-off:** This provides a flexible API without requiring users to supply a city or keyword. However, exact city matching and description-only keyword searches are less flexible than fuzzy, partial, or multi-field search.
 
 ### 2. Heuristic Relevance Scoring
 
@@ -298,9 +457,9 @@ When a target budget is provided, the relevance score combines:
 - **Budget fit: 65%** — uses a symmetric linear penalty based on the relative difference between listing price and target budget.
 - **Recency: 35%** — uses exponential decay with a 90-day decay constant.
 
-When no target budget is provided, recency alone determines the relevance score.
+When no target budget is provided, recency alone determines the final relevance score.
 
-**Trade-off:** The scoring algorithm is transparent, inexpensive, and easy to tune. However, the weights and decay period are fixed heuristics rather than values learned from user behavior or historical search data. Listings significantly above or below the target budget can receive a budget-fit score of zero.
+**Trade-off:** The scoring algorithm is transparent, inexpensive, and easy to tune. However, the weights and decay constant are fixed heuristics rather than values learned from user behavior or historical search data. Listings significantly above or below the target budget can receive a budget-fit score of zero.
 
 ### 3. Deterministic Ranking
 
@@ -308,7 +467,7 @@ Listings are ordered by:
 
 1. Relevance score, descending.
 2. Listing date, newest first.
-3. Source, ascending.
+3. Listing source, ascending.
 4. Listing ID, ascending.
 
 Null listing dates receive a recency score of zero and are sorted after dated listings when other ranking values are equal.
@@ -321,20 +480,20 @@ Scores are rounded to two decimal places in the response. Ranking therefore uses
 
 The service retrieves catalog listings, applies filters, calculates scores, sorts all matching results, and then applies pagination.
 
-Approximate complexity for a catalog containing N listings and M matching listings:
+For a catalog containing `N` listings and `M` matching listings:
 
-- Filtering and scoring: O(N).
-- Sorting: O(M log M).
-- Memory: O(M) for the ranked results.
+- Filtering and scoring: `O(N)`.
+- Sorting: `O(M log M)`.
+- Additional ranking memory: `O(M)`, in addition to the catalog snapshot of `O(N)`.
 
 **Trade-off:** Sorting before pagination guarantees that each page reflects the global ranking, rather than ranking only a subset of listings. The approach is straightforward for a small, in-memory catalog but consumes more memory and processing time as the catalog grows. A database-backed implementation with appropriate indexes and query support would be more suitable at larger scale.
 
 ### 5. Bounded, Zero-Based Pagination
 
 - Page numbering starts at zero.
-- The default page is 0.
-- The default page size is 10.
-- Page size must be between 1 and 100.
+- The default page is `0`.
+- The default page size is `10`.
+- Page size must be between `1` and `100`.
 - Pagination metadata includes total elements, total pages, and previous/next-page indicators.
 
 **Trade-off:** Bounded page sizes protect the service from excessively large responses. However, the maximum page size limits how many results a client can retrieve in one request.
@@ -343,7 +502,7 @@ Approximate complexity for a catalog containing N listings and M matching listin
 
 All search parameters are validated before catalog access or scoring begins. Validation covers negative prices, invalid price ranges, unreasonable numeric values, text-length limits, invalid budgets, and invalid pagination parameters.
 
-The service throws `InvalidSearchException` when validation fails. It reports the first encountered validation error rather than collecting all errors in one response.
+The service throws `InvalidSearchException` when a search parameter is invalid. Malformed request parameters that cannot be converted to the declared Java types are handled at the controller boundary.
 
 **Trade-off:** Fail-fast validation keeps the implementation simple and prevents invalid requests from triggering unnecessary work. The client may need multiple attempts to discover and correct all invalid parameters.
 
@@ -351,7 +510,7 @@ The service throws `InvalidSearchException` when validation fails. It reports th
 
 `BigDecimal` is used for price and budget comparisons to avoid floating-point errors in monetary filtering. The scoring calculation converts values to `double` because the recency formula uses exponential decay.
 
-**Trade-off:** This keeps monetary filtering precise while making the scoring formula straightforward. The calculated relevance scores are approximate floating-point values rather than exact decimal monetary values.
+**Trade-off:** This keeps monetary filtering precise while making the scoring formula straightforward. Relevance scores are approximate floating-point values rather than exact decimal monetary values.
 
 ### 8. Predictable Time-Based Scoring
 
@@ -369,24 +528,61 @@ The sources endpoint returns distinct source identifiers in sorted order.
 
 ### 10. Catalog Data Integrity
 
-The search service checks for a null catalog result and null listing entries and raises `CatalogDataException` rather than proceeding with invalid catalog data. The scoring and filtering logic also relies on required listing fields, such as price, satisfying the domain model's data-integrity requirements.
+The search service checks for a null catalog result and null listing entries and raises `CatalogDataException` rather than proceeding with invalid catalog data. Filtering and scoring also rely on required listing fields, such as price and bedroom count, satisfying the domain model's data-integrity requirements.
 
 **Trade-off:** Rejecting invalid catalog data is preferable to returning misleading or incomplete search results. However, catalog-level validation and error handling add responsibility to the service and repository boundary.
 
----
+## Testing
 
-### Future Improvements
+Run the automated test suite:
+
+```bash
+mvn test
+```
+
+The tests are organized by application responsibility:
+
+- Service tests cover search filtering, relevance scoring, validation, and pagination.
+- Controller tests cover HTTP behavior and error responses.
+- Repository tests cover the in-memory listing catalog.
+
+Important test scenarios include:
+
+| Test Area | Representative Cases |
+|---|---|
+| Price filtering | Minimum and maximum boundaries, negative prices, invalid price range |
+| Bedroom filtering | Exact minimum, above minimum, negative and excessive values |
+| City filtering | Exact match, case-insensitive match, blank city, no matches |
+| Keyword filtering | Case-insensitive description match, non-matching keyword, blank keyword |
+| Budget scoring | Exact budget, prices above and below budget, omitted target budget |
+| Recency scoring | Current date, 90-day-old listing, older listing, future date, null date |
+| Ranking | Tied scores, same listing dates, source and ID tie-breakers |
+| Pagination | First page, middle page, last page, empty results, out-of-range page |
+| Validation | Invalid price, budget, bedrooms, page, and page size |
+| Catalog integrity | Null catalog result and null listing entries |
+| Controller behavior | HTTP 400 for invalid and malformed parameters, HTTP 404 for missing listings |
+
+The injected `Clock` allows service tests to use a fixed reference date, making recency scores and ranking results deterministic.
+
+## Future Improvements
 
 The current implementation is intentionally lightweight. Depending on catalog size and product requirements, potential improvements include:
 
 - Move filtering, sorting, and pagination into a database query.
-- Make relevance weights and recency decay configurable.
+- Make relevance weights and the recency decay constant configurable.
 - Support partial, fuzzy, or multi-field keyword search.
 - Collect multiple validation errors in a single response.
 - Add comprehensive catalog-record validation and monitoring.
+- Add sorting and filtering options based on additional property attributes.
 - Consider cursor-based pagination if the catalog becomes large or changes frequently.
+- Integrate with actual MLS provider APIs instead of synthetic demonstration data.
 
 # Appendix
+
+## Representative Sample MlsListing Data for Demo Purposes
+
+The following synthetic listings demonstrate multiple MLS sources, different property statuses, similar properties with source-specific identifiers, and a broader catalog for filtering and pagination tests.
+
 ## Representative sample MlsListing data for demo purposes
 | id | source | address | city | state | zip | price | bedrooms | bathrooms | sqft | latitude | longitude | listedDate | status | description |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
