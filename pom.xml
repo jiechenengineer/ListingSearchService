@@ -12,7 +12,7 @@
     </parent>
 
     <groupId>com.example</groupId>
-    <artifactId>mls-listing-search</artifactId>
+    <artifactId>ListingSearchService</artifactId>
     <version>1.0.0</version>
     <name>MLS Listing Search</name>
     <description>Sample MLS listing search API and browser UI</description>

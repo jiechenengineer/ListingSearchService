@@ -44,7 +44,7 @@ mvn clean package
 Run the executable JAR:
 
 ```bash
-java -jar target/mls-listing-search-1.0.0.jar
+java -jar target/ListingSearchService-1.0.0.jar
 ```
 
 ## Project Structure
