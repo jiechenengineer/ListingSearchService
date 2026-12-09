@@ -15,7 +15,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,6 +31,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 /** Tests listing controller behavior and HTTP request binding. */
 class ListingControllerTest {
@@ -152,6 +156,27 @@ class ListingControllerTest {
         );
 
         verifyNoMoreInteractions(searchService, catalog);
+    }
+
+    /** Converts invalid catalog data into a controlled HTTP 500 response. */
+    @Test
+    void nullCatalogListingReturnsSafeInternalServerError() throws Exception {
+        when(catalog.findAll()).thenReturn(java.util.Arrays.asList(sampleListing(), null));
+        ListingSearchService catalogBackedService = new ListingSearchService(
+                catalog,
+                Clock.fixed(Instant.parse("2026-12-08T00:00:00Z"), ZoneOffset.UTC)
+        );
+        MockMvc catalogMvc = MockMvcBuilders
+                .standaloneSetup(new ListingController(catalogBackedService, catalog))
+                .setControllerAdvice(new ApiExceptionHandler())
+                .build();
+
+        catalogMvc.perform(get("/api/listings/search"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("An unexpected server error occurred."));
+
+        verify(catalog).findAll();
+        verifyNoMoreInteractions(catalog);
     }
 
     /** Returns the source-local listing when it exists. */

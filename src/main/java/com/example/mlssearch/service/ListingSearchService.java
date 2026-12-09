@@ -144,10 +144,15 @@ public class ListingSearchService {
                                 result -> result.listing().id(),
                                 Comparator.nullsLast(Comparator.naturalOrder())
                         );
-
         // Step 4: Filter listings, calculate relevance scores,
         // and globally sort all matching results before pagination.
-        List<ListingSearchResult> ranked = catalog.findAll().stream()
+        List<MlsListing> listings = catalog.findAll();
+        if (listings == null || listings.stream().anyMatch(Objects::isNull)) {
+            throw new CatalogDataException(
+                    "Listing catalog returned invalid data."
+            );
+        }
+        List<ListingSearchResult> ranked = listings.stream()
                 // Price filters: both boundaries are inclusive.
                 .filter(listing ->
                         criteria.minPrice() == null || listing.price().compareTo(criteria.minPrice()) >= 0

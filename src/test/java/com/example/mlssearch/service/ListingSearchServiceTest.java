@@ -582,6 +582,57 @@ class ListingSearchServiceTest {
         assertEquals(0, catalog.findBySourceAndIdCalls);
     }
 
+    /** Rejects a catalog that returns null instead of a listing collection. */
+    @Test
+    void rejectsNullCatalogResult() {
+        ListingCatalog nullCatalog = new ListingCatalog() {
+            @Override
+            public List<MlsListing> findAll() {
+                return null;
+            }
+
+            @Override
+            public Optional<MlsListing> findBySourceAndId(String source, String id) {
+                return Optional.empty();
+            }
+        };
+        ListingSearchService nullCatalogService = new ListingSearchService(nullCatalog, FIXED_CLOCK);
+
+        CatalogDataException exception = assertThrows(
+                CatalogDataException.class,
+                () -> nullCatalogService.search(null, null, null, null, null, null, 0, 10)
+        );
+
+        assertEquals("Listing catalog returned invalid data.", exception.getMessage());
+    }
+
+    /** Rejects a catalog collection containing a null listing before filtering begins. */
+    @Test
+    void rejectsNullListingInCatalogResult() {
+        ListingSearchService nullEntryService = createService(
+                java.util.Arrays.asList(listing("1", "MLS_A"), null)
+        );
+
+        CatalogDataException exception = assertThrows(
+                CatalogDataException.class,
+                () -> nullEntryService.search(null, null, null, null, null, null, 0, 10)
+        );
+
+        assertEquals("Listing catalog returned invalid data.", exception.getMessage());
+    }
+
+    /** Reads the catalog once and reuses that snapshot for validation and ranking. */
+    @Test
+    void readsCatalogSnapshotOnlyOnce() {
+        CountingListingCatalog catalog = new CountingListingCatalog(
+                List.of(listing("1", "MLS_A")));
+        ListingSearchService testService = new ListingSearchService(catalog, FIXED_CLOCK);
+
+        testService.search(null, null, null, null, null, null, 0, 10);
+
+        assertEquals(1, catalog.findAllCalls);
+    }
+
     /**
      * Verifies null, empty, and whitespace-only city and keyword
      * values disable their respective filters.
