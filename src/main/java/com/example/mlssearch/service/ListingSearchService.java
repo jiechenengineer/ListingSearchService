@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Applies validated filters, relevance ranking, and in-memory pagination
+ * Applies validated filters, relevance ranking, and pagination
  * to MLS listing searches.
  */
 @Service
