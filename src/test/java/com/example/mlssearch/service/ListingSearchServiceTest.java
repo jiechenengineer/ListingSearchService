@@ -4,6 +4,7 @@ import com.example.mlssearch.api.InvalidSearchException;
 import com.example.mlssearch.api.PageResponse;
 import com.example.mlssearch.api.ListingSearchResult;
 import com.example.mlssearch.domain.MlsListing;
+import com.example.mlssearch.domain.Status;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -16,6 +17,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ListingSearchServiceTest {
     private final ListingSearchService service = new ListingSearchService(
@@ -58,6 +60,10 @@ class ListingSearchServiceTest {
                 null, null, -1, null, null, null, 0, 10));
         assertThrows(InvalidSearchException.class, () -> service.search(
                 null, null, null, null, null, BigDecimal.ZERO, 0, 10));
+        assertThrows(InvalidSearchException.class, () -> service.search(
+                null, null, null, "c".repeat(101), null, null, 0, 10));
+        assertThrows(InvalidSearchException.class, () -> service.search(
+                null, null, null, null, "k".repeat(201), null, 0, 10));
     }
 
     @Test
@@ -83,22 +89,22 @@ class ListingSearchServiceTest {
     void handlesPaginationBoundariesAndOutOfRangePage() {
         PageResponse<ListingSearchResult> first = service.search(
                 null, null, null, null, null, null, 0, 5);
-        assertEquals(14, first.totalElements());
-        assertEquals(3, first.totalPages());
+        assertEquals(64, first.totalElements());
+        assertEquals(13, first.totalPages());
         assertEquals(5, first.results().size());
         assertEquals(false, first.hasPrevious());
         assertEquals(true, first.hasNext());
 
         PageResponse<ListingSearchResult> last = service.search(
-                null, null, null, null, null, null, 2, 5);
+                null, null, null, null, null, null, 12, 5);
         assertEquals(4, last.results().size());
         assertEquals(true, last.hasPrevious());
         assertEquals(false, last.hasNext());
 
         PageResponse<ListingSearchResult> pastEnd = service.search(
-                null, null, null, null, null, null, 3, 5);
+                null, null, null, null, null, null, 13, 5);
         assertEquals(0, pastEnd.results().size());
-        assertEquals(3, pastEnd.totalPages());
+        assertEquals(13, pastEnd.totalPages());
         assertEquals(true, pastEnd.hasPrevious());
         assertEquals(false, pastEnd.hasNext());
     }
@@ -128,12 +134,32 @@ class ListingSearchServiceTest {
     private static MlsListing listing(String id, String source) {
         return new MlsListing(id, source, "1 Main St", "Seattle", "WA", "98101",
                 new BigDecimal("500000"), 3, 2.0, 1500, 47.6, -122.3,
-                LocalDate.parse("2026-12-01"), "active", "Sample home");
+                LocalDate.parse("2026-12-01"), Status.active, "Sample home");
     }
 
     @Test
     void sameListingIdCanExistInDifferentSources() {
         assertEquals(true, new InMemoryListingCatalog().findBySourceAndId("MLS_A", "1001").isPresent());
         assertEquals(true, new InMemoryListingCatalog().findBySourceAndId("MLS_B", "1001").isPresent());
+    }
+
+    @Test
+    void statusEnumAcceptsOnlyThreeValuesAndSerializesInLowercase() {
+        assertEquals(Status.active, Status.fromValue("active"));
+        assertEquals(Status.pending, Status.fromValue("PENDING"));
+        assertEquals(Status.sold, Status.fromValue("sold"));
+        assertThrows(IllegalArgumentException.class, () -> Status.fromValue("withdrawn"));
+        assertEquals(List.of("active", "pending", "sold"),
+                java.util.Arrays.stream(Status.values()).map(Status::value).toList());
+    }
+
+    @Test
+    void catalogContainsFiftyAdditionalListingsIncludingAllProvidedExamples() {
+        InMemoryListingCatalog catalog = new InMemoryListingCatalog();
+        assertEquals(64, catalog.findAll().size());
+        assertTrue(catalog.findBySourceAndId("MLS_A", "A1").isPresent());
+        assertTrue(catalog.findBySourceAndId("MLS_B", "B11").isPresent());
+        assertEquals(Status.pending, catalog.findBySourceAndId("MLS_A", "A7").orElseThrow().status());
+        assertTrue(catalog.findAll().stream().anyMatch(listing -> listing.status() == Status.sold));
     }
 }

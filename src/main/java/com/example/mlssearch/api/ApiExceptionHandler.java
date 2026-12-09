@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -32,6 +33,12 @@ public class ApiExceptionHandler {
             MissingServletRequestParameterException exception, HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST,
                 "Required parameter '%s' is missing.".formatted(exception.getParameterName()), request);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> handleUnreadableBody(
+            HttpMessageNotReadableException exception, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "Request body contains an invalid value or is malformed.", request);
     }
 
     @ExceptionHandler(ResponseStatusException.class)

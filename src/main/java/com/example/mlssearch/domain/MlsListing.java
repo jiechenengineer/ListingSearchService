@@ -21,7 +21,7 @@ public record MlsListing(
         Double latitude,
         Double longitude,
         LocalDate listedDate,
-        String status,
+        Status status,
         String description
 ) {
 }

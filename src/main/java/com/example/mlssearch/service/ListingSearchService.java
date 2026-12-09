@@ -43,7 +43,7 @@ public class ListingSearchService {
             Integer page,
             Integer pageSize
     ) {
-        validate(minPrice, maxPrice, minBedrooms, keyword, targetBudget, page, pageSize);
+        validate(minPrice, maxPrice, minBedrooms, city, keyword, targetBudget, page, pageSize);
 
         String normalizedCity = normalize(city);
         String normalizedKeyword = normalize(keyword);
@@ -96,7 +96,7 @@ public class ListingSearchService {
 
     private void validate(
             BigDecimal minPrice, BigDecimal maxPrice, Integer minBedrooms,
-            String keyword, BigDecimal targetBudget, Integer page, Integer pageSize
+            String city, String keyword, BigDecimal targetBudget, Integer page, Integer pageSize
     ) {
         if (minPrice != null && minPrice.signum() < 0) {
             throw new InvalidSearchException("minPrice must be zero or greater.");
@@ -109,6 +109,9 @@ public class ListingSearchService {
         }
         if (minBedrooms != null && minBedrooms < 0) {
             throw new InvalidSearchException("minBedrooms must be zero or greater.");
+        }
+        if (city != null && city.length() > 100) {
+            throw new InvalidSearchException("city must be 100 characters or fewer.");
         }
         if (targetBudget != null && targetBudget.signum() <= 0) {
             throw new InvalidSearchException("targetBudget must be greater than zero.");
