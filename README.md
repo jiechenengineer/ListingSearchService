@@ -279,47 +279,112 @@ This provides deterministic ranking when multiple listings have identical releva
 
 All matching listings are scored and sorted before pagination is applied, ensuring each page reflects the global ranking.
 
-### 5. Design Considerations
+## Design Decisions and Trade-offs
 
-This is a transparent, configurable baseline rather than a learned relevance model.
+The implementation prioritizes predictable search behavior, understandable relevance scoring, clear validation, and a simple REST API. The following trade-offs were made.
 
-The ranking algorithm separates hard search filters from soft ranking preferences:
+### 1. Optional Search Filters
 
-```text
-Search Pipeline:
+- All search filters are optional. A null or blank city or keyword disables that filter.
+- City matching is case-insensitive but exact, rather than partial.
+- Keyword matching is case-insensitive and searches listing descriptions only.
 
-1. Validate and normalize search inputs.
-2. Retrieve MLS listings.
-3. Apply hard search filters.
-4. Calculate budget fit and recency scores.
-5. Calculate the final relevance score.
-6. Sort all matching listings.
-7. Apply pagination.
-```
+**Trade-off:** This provides a flexible and predictable API without requiring users to supply a city. However, exact city matching and description-only keyword searches are less flexible than fuzzy, partial, or multi-field search.
 
-A production system could further improve ranking by tuning weights using click, save, and contact outcomes, and incorporating additional ranking dimensions such as location distance, property type, bedroom and bathroom preferences, listing status, source quality, and personalized buyer preferences.
+### 2. Heuristic Relevance Scoring
 
-## Validation and error behavior
+When a target budget is provided, the relevance score combines:
 
-Invalid requests return HTTP `400` with a JSON error body, for example:
+- **Budget fit: 65%** — uses a symmetric linear penalty based on the relative difference between listing price and target budget.
+- **Recency: 35%** — uses exponential decay with a 90-day decay constant.
 
-```json
-{
-  "timestamp": "2026-12-08T20:00:00Z",
-  "status": 400,
-  "error": "Bad Request",
-  "message": "minPrice must be less than or equal to maxPrice.",
-  "path": "/api/listings/search"
-}
-```
+When no target budget is provided, recency alone determines the relevance score.
 
-The API rejects negative prices, `minPrice > maxPrice`, negative bedrooms, non-positive target budgets, negative page numbers, page sizes outside `1..100`, overlong keywords, and query parameters that cannot be parsed as the requested type. A valid search with no matches returns HTTP `200` with an empty `results` array and `totalPages: 0`.
+**Trade-off:** The scoring algorithm is transparent, inexpensive, and easy to tune. However, the weights and decay period are fixed heuristics rather than values learned from user behavior or historical search data. Listings significantly above or below the target budget can receive a budget-fit score of zero.
 
-## Data model and production notes
+### 3. Deterministic Ranking
 
-`MlsListing` contains the requested fields. `listedDate` is represented by `LocalDate` and serialized as an ISO date. `price` uses `BigDecimal` to avoid floating-point money arithmetic. `id` is only unique within a source, so the lookup key is `(source, id)`.
+Listings are ordered by:
 
-`MlsListing.status` uses the `Status` enum with exactly three values: `active`, `pending`, and `sold`. JSON uses these lowercase values; unsupported values are rejected. `InMemoryListingCatalog` provides 64 synthetic listings (the original 14 plus 50 additional examples) for local execution. For production, implement `ListingCatalog` using your database or feed adapters. MLS data access, licensing, refresh cadence, deduplication, address normalization, and source-specific status mapping are intentionally outside this demo.
+1. Relevance score, descending.
+2. Listing date, newest first.
+3. Source, ascending.
+4. Listing ID, ascending.
+
+Null listing dates receive a recency score of zero and are sorted after dated listings when other ranking values are equal.
+
+Scores are rounded to two decimal places in the response. Ranking therefore uses the rounded relevance score, meaning listings with very close underlying scores can become tied and be ordered by the secondary criteria.
+
+**Trade-off:** Deterministic tie-breakers make results reproducible and easier to test. Rounding improves response readability but can reduce ranking precision for very close scores.
+
+### 4. In-Memory Filtering, Ranking, and Pagination
+
+The service retrieves catalog listings, applies filters, calculates scores, sorts all matching results, and then applies pagination.
+
+Approximate complexity for a catalog containing N listings and M matching listings:
+
+- Filtering and scoring: O(N).
+- Sorting: O(M log M).
+- Memory: O(M) for the ranked results.
+
+**Trade-off:** Sorting before pagination guarantees that each page reflects the global ranking, rather than ranking only a subset of listings. The approach is straightforward for a small, in-memory catalog but consumes more memory and processing time as the catalog grows. A database-backed implementation with appropriate indexes and query support would be more suitable at larger scale.
+
+### 5. Bounded, Zero-Based Pagination
+
+- Page numbering starts at zero.
+- The default page is 0.
+- The default page size is 10.
+- Page size must be between 1 and 100.
+- Pagination metadata includes total elements, total pages, and previous/next-page indicators.
+
+**Trade-off:** Bounded page sizes protect the service from excessively large responses. However, the maximum page size limits how many results a client can retrieve in one request.
+
+### 6. Fail-Fast Input Validation
+
+All search parameters are validated before catalog access or scoring begins. Validation covers negative prices, invalid price ranges, unreasonable numeric values, text-length limits, invalid budgets, and invalid pagination parameters.
+
+The service throws `InvalidSearchException` when validation fails. It reports the first encountered validation error rather than collecting all errors in one response.
+
+**Trade-off:** Fail-fast validation keeps the implementation simple and prevents invalid requests from triggering unnecessary work. The client may need multiple attempts to discover and correct all invalid parameters.
+
+### 7. Monetary Precision and Scoring Calculations
+
+`BigDecimal` is used for price and budget comparisons to avoid floating-point errors in monetary filtering. The scoring calculation converts values to `double` because the recency formula uses exponential decay.
+
+**Trade-off:** This keeps monetary filtering precise while making the scoring formula straightforward. The calculated relevance scores are approximate floating-point values rather than exact decimal monetary values.
+
+### 8. Predictable Time-Based Scoring
+
+The service injects a `Clock` and obtains one reference date for each search request. Missing listing dates receive a recency score of zero, while future listing dates are treated as having an age of zero days.
+
+**Trade-off:** Injecting the clock makes date-based calculations deterministic and easier to test. Treating future dates as current prevents negative listing ages, but does not distinguish future-dated records from newly listed properties.
+
+### 9. Source-Qualified Listing Identifiers
+
+The listing retrieval endpoint requires both source and ID because listing IDs are only guaranteed to be unique within their respective MLS sources.
+
+The sources endpoint returns distinct source identifiers in sorted order.
+
+**Trade-off:** Including the source avoids ambiguity when different MLS providers reuse the same listing ID. Clients must retain both values when referencing a listing.
+
+### 10. Catalog Data Integrity
+
+The search service checks for a null catalog result and null listing entries and raises `CatalogDataException` rather than proceeding with invalid catalog data. The scoring and filtering logic also relies on required listing fields, such as price, satisfying the domain model's data-integrity requirements.
+
+**Trade-off:** Rejecting invalid catalog data is preferable to returning misleading or incomplete search results. However, catalog-level validation and error handling add responsibility to the service and repository boundary.
+
+---
+
+### Future Improvements
+
+The current implementation is intentionally lightweight. Depending on catalog size and product requirements, potential improvements include:
+
+- Move filtering, sorting, and pagination into a database query.
+- Make relevance weights and recency decay configurable.
+- Support partial, fuzzy, or multi-field keyword search.
+- Collect multiple validation errors in a single response.
+- Add comprehensive catalog-record validation and monitoring.
+- Consider cursor-based pagination if the catalog becomes large or changes frequently.
 
 # Appendix
 ## Representative sample MlsListing data for demo purposes
