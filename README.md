@@ -394,7 +394,7 @@ When there are no matching listings, the API returns zero total elements and zer
 
 Changing search criteria in the UI should reset pagination to page `0`.
 
-**Trade-off:** Sorting all matching results before pagination ensures globally correct relevance ranking. Bounded page sizes prevent excessively large individual responses. However, the current implementation retrieves and processes the complete in-memory catalog for each search request.
+**Trade-off:** Sorting all matching results before pagination ensures globally correct relevance ranking. Bounded page sizes prevent excessively large individual responses. However, the current implementation retrieves every database row and processes the full catalog for each search request.
 
 ## Validation and Error Handling
 
@@ -478,9 +478,9 @@ Scores are rounded to two decimal places in the response. Ranking therefore uses
 
 **Trade-off:** Deterministic tie-breakers make results reproducible and easier to test. Rounding improves response readability but can reduce ranking precision for very close scores.
 
-### 4. In-Memory Filtering, Ranking, and Pagination
+### 4. Application-Side Filtering, Ranking, and Pagination
 
-The service retrieves catalog listings, applies filters, calculates scores, sorts all matching results, and then applies pagination.
+The PostgreSQL catalog loads all rows from `listings`. The service applies filters, calculates scores, sorts all matches, and then applies pagination in the application.
 
 For a catalog containing `N` listings and `M` matching listings:
 
@@ -488,7 +488,7 @@ For a catalog containing `N` listings and `M` matching listings:
 - Sorting: `O(M log M)`.
 - Additional ranking memory: `O(M)`, in addition to the catalog snapshot of `O(N)`.
 
-**Trade-off:** Sorting before pagination guarantees that each page reflects the global ranking, rather than ranking only a subset of listings. The approach is straightforward for a small, in-memory catalog but consumes more memory and processing time as the catalog grows. A database-backed implementation with appropriate indexes and query support would be more suitable at larger scale.
+**Trade-off:** Sorting before pagination guarantees that each page reflects the global ranking. The current repository loads every row for each request, so memory use and processing time grow with the full catalog size. Moving filters, ranking, and pagination into database queries would scale better for larger catalogs, but requires implementing the relevance score and deterministic ordering in SQL or another database-side query mechanism.
 
 ### 5. Bounded, Zero-Based Pagination
 
@@ -534,6 +534,12 @@ The search service checks for a null catalog result and null listing entries and
 
 **Trade-off:** Rejecting invalid catalog data is preferable to returning misleading or incomplete search results. However, catalog-level validation and error handling add responsibility to the service and repository boundary.
 
+### 11. PostgreSQL Persistence and Listing Identity
+
+The default application connects to the local `listing_search` database and maps the `listings` table through Spring Data JPA. The table must already exist with the columns documented in [Run Locally](#run-locally); Hibernate validates the mapping at startup and does not create or alter the schema. The composite key `(source, id)` preserves source-local MLS identifiers. Bathrooms, latitude, and longitude use Java `Float` fields.
+
+**Trade-off:** The JPA adapter keeps database access behind the `ListingCatalog` boundary while preserving the existing search model. The application depends on the configured table and column names, and it will fail to start if the local database or schema is unavailable or does not match. Schema changes must be applied separately.
+
 ## Testing
 
 Run the automated test suite:
@@ -546,7 +552,7 @@ The tests are organized by application responsibility:
 
 - Service tests cover search filtering, relevance scoring, validation, and pagination.
 - Controller tests cover HTTP behavior and error responses.
-- Repository tests cover the in-memory listing catalog.
+- Search service tests use a test-only sample catalog fixture; they do not require PostgreSQL.
 
 Important test scenarios include:
 
@@ -570,7 +576,7 @@ The injected `Clock` allows service tests to use a fixed reference date, making 
 
 The current implementation is intentionally lightweight. Depending on catalog size and product requirements, potential improvements include:
 
-- Move filtering, sorting, and pagination into a database query.
+- Move filtering, scoring, sorting, and pagination into database queries for larger catalogs.
 - Make relevance weights and the recency decay constant configurable.
 - Support partial, fuzzy, or multi-field keyword search.
 - Collect multiple validation errors in a single response.
@@ -581,11 +587,11 @@ The current implementation is intentionally lightweight. Depending on catalog si
 
 # Appendix
 
-## Representative Sample MlsListing Data for Demo Purposes
+## Representative Sample MlsListing Test Data
 
-The following synthetic listings demonstrate multiple MLS sources, different property statuses, similar properties with source-specific identifiers, and a broader catalog for filtering and pagination tests.
+The following synthetic listings are test fixture examples covering multiple MLS sources, different property statuses, similar properties with source-specific identifiers, and filtering and pagination cases. They are not inserted into PostgreSQL automatically.
 
-## Representative sample MlsListing data for demo purposes
+## Representative sample MlsListing test data
 | id | source | address | city | state | zip | price | bedrooms | bathrooms | sqft | latitude | longitude | listedDate | status | description |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1001 | MLS_A | 3128 SW Example Street | Federal Way | WA | 98023 | 625000 | 4 | 2.5 | 2240 | 47.2912 | -122.3612 | 2026-11-29 | sold | Updated craftsman home with remodeled kitchen, open living area, fenced yard, and two-car garage. |
