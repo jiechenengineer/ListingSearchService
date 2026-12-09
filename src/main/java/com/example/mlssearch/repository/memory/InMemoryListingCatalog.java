@@ -1,7 +1,8 @@
-package com.example.mlssearch.service;
+package com.example.mlssearch.repository.memory;
 
 import com.example.mlssearch.domain.MlsListing;
 import com.example.mlssearch.domain.Status;
+import com.example.mlssearch.repository.ListingCatalog;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -14,11 +15,12 @@ import java.util.Optional;
 public class InMemoryListingCatalog implements ListingCatalog {
     private final List<MlsListing> listings = buildListings();
 
+    /** Builds the immutable demonstration dataset. */
     private static List<MlsListing> buildListings() {
         return List.copyOf(java.util.Arrays.asList(
                 listing("1001", "MLS_A", "3128 SW Example Street", "Federal Way", "WA", "98023", "625000", 4, 2.5, 2240, 47.2912, -122.3612, "2026-11-29", "sold",
                         "Updated craftsman home with remodeled kitchen, open living area, fenced yard, and two-car garage."),
-                listing("1001-B", "MLS_B", "3128 Southwest Example Street", "Federal Way", "WA", "98023", "629000", 4, 2.5, 2240, 47.2912, -122.3612, "2026-11-27", "active",
+                listing("1001B", "MLS_B", "3128 Southwest Example Street", "Federal Way", "WA", "98023", "629000", 4, 2.5, 2240, 47.2912, -122.3612, "2026-11-27", "active",
                         "Bright craftsman with renovated kitchen, fenced backyard, and easy access to parks and commuter routes."),
                 listing("1002", "MLS_A", "1817 N Junett Street", "Tacoma", "WA", "98406", "549000", 3, 2.0, 1760, 47.2581, -122.4868, "2026-12-02", "active",
                         "Charming North Tacoma home with hardwood floors, updated bathrooms, and a sunny deck."),
@@ -115,15 +117,31 @@ public class InMemoryListingCatalog implements ListingCatalog {
                 listing("S23", "MLS_C", "474 Cedar Drive", "Woodbridge", "VA", "22122", "662500", 4, 2.0, 1582, 38.6240, -77.4740, "2026-08-23", "pending",
                         "Sample cedar home with updated interior, outdoor space, and convenient local access."),
                 listing("S24", "MLS_D", "491 Meadow Road", "Falls Church", "VA", "22123", "676250", 5, 2.5, 1613, 38.6360, -77.4610, "2026-08-24", "sold",
-                        "Sample meadow home with updated interior, outdoor space, and convenient local access.")
+                        "Sample meadow home with updated interior, outdoor space, and convenient local access."),
+                listing("S25", "MLS_A", "508 Park Drive", "Alexandria", "VA", "22124", "690000", 2, 1.0, 1644, 38.6480, -77.4480, "2026-08-25", "active", "Sample park home with updated interior, outdoor space, and convenient local access."),
+                listing("S26", "MLS_B", "525 Sunrise Road", "Arlington", "VA", "22125", "703750", 3, 1.5, 1675, 38.6600, -77.4350, "2026-08-26", "pending", "Sample sunrise home with updated interior, outdoor space, and convenient local access."),
+                listing("S27", "MLS_C", "542 Forest Drive", "Herndon", "VA", "22126", "717500", 4, 2.0, 1706, 38.6720, -77.4220, "2026-08-27", "sold", "Sample forest home with updated interior, outdoor space, and convenient local access."),
+                listing("S28", "MLS_D", "559 Hilltop Road", "Leesburg", "VA", "22127", "731250", 5, 2.5, 1737, 38.6840, -77.4090, "2026-08-28", "active", "Sample hilltop home with updated interior, outdoor space, and convenient local access."),
+                listing("S29", "MLS_A", "576 Lakeview Drive", "Woodbridge", "VA", "22128", "745000", 2, 1.0, 1768, 38.6960, -77.3960, "2026-08-29", "pending", "Sample lakeview home with updated interior, outdoor space, and convenient local access."),
+                listing("S30", "MLS_B", "593 Cedar Road", "Falls Church", "VA", "22129", "758750", 3, 1.5, 1799, 38.7080, -77.3830, "2026-08-30", "sold", "Sample cedar home with updated interior, outdoor space, and convenient local access."),
+                listing("S31", "MLS_C", "610 Meadow Drive", "Alexandria", "VA", "22130", "772500", 4, 2.0, 1830, 38.7200, -77.3700, "2026-08-31", "active", "Sample meadow home with updated interior, outdoor space, and convenient local access."),
+                listing("S32", "MLS_D", "627 Park Road", "Arlington", "VA", "22131", "786250", 5, 2.5, 1861, 38.7320, -77.3570, "2026-09-01", "pending", "Sample park home with updated interior, outdoor space, and convenient local access."),
+                listing("S33", "MLS_A", "644 Sunrise Drive", "Herndon", "VA", "22132", "800000", 2, 1.0, 1892, 38.7440, -77.3440, "2026-09-02", "sold", "Sample sunrise home with updated interior, outdoor space, and convenient local access."),
+                listing("S34", "MLS_B", "661 Forest Road", "Leesburg", "VA", "22133", "813750", 3, 1.5, 1923, 38.7560, -77.3310, "2026-09-03", "active", "Sample forest home with updated interior, outdoor space, and convenient local access."),
+                listing("S35", "MLS_C", "678 Hilltop Drive", "Woodbridge", "VA", "22134", "827500", 4, 2.0, 1954, 38.7680, -77.3180, "2026-09-04", "pending", "Sample hilltop home with updated interior, outdoor space, and convenient local access."),
+                listing("S36", "MLS_D", "695 Lakeview Road", "Falls Church", "VA", "22135", "841250", 5, 2.5, 1985, 38.7800, -77.3050, "2026-09-05", "sold", "Sample lakeview home with updated interior, outdoor space, and convenient local access."),
+                listing("S37", "MLS_A", "712 Cedar Drive", "Alexandria", "VA", "22136", "855000", 2, 1.0, 2016, 38.7920, -77.2920, "2026-09-06", "active", "Sample cedar home with updated interior, outdoor space, and convenient local access."),
+                listing("S38", "MLS_B", "729 Meadow Road", "Arlington", "VA", "22137", "868750", 3, 1.5, 2047, 38.8040, -77.2920, "2026-09-07", "pending", "Sample meadow home with updated interior, outdoor space, and convenient local access.")
         ));
     }
 
+    /** Returns the immutable catalog snapshot. */
     @Override
     public List<MlsListing> findAll() {
         return listings;
     }
 
+    /** Finds a listing by source and identifier, matching source case-insensitively. */
     @Override
     public Optional<MlsListing> findBySourceAndId(String source, String id) {
         return listings.stream()
@@ -132,6 +150,7 @@ public class InMemoryListingCatalog implements ListingCatalog {
                 .findFirst();
     }
 
+    /** Converts one compact seed row into the strongly typed listing model. */
     private static MlsListing listing(
             String id, String source, String address, String city, String state, String zip,
             String price, int bedrooms, double bathrooms, int sqft,

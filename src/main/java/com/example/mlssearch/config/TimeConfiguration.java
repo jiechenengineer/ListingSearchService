@@ -9,6 +9,7 @@ import java.time.Clock;
 @Configuration
 public class TimeConfiguration {
 
+    /** Creates the UTC clock used for recency calculations. */
     @Bean
     public Clock applicationClock() {
         return Clock.systemUTC();

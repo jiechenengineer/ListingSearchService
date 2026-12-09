@@ -9,6 +9,7 @@ The application registers a UTC `Clock` bean (`TimeConfiguration`) and injects i
 - JDK 21 (or newer)
 - Apache Maven 3.6.3+
 
+
 ## Run locally
 
 From the project root:
@@ -24,13 +25,42 @@ Run the tests:
 ```bash
 mvn test
 ```
+## To clean
+From the project root:
+
+```bash
+mvn clean install
+```
 
 Build an executable JAR:
 
 ```bash
 mvn clean package
+
 java -jar target/mls-listing-search-1.0.0.jar
 ```
+
+## Project structure
+
+The Java source uses packages organized by responsibility. Keep HTTP concerns at the edge, search behavior in the service layer, and listing data types independent of Spring.
+
+```text
+src/main/java/com/example/mlssearch/
+├── MlsSearchApplication.java        # Spring Boot entry point
+├── api/                             # HTTP controllers, API records, and error mapping
+├── config/                          # Shared Spring configuration, including the UTC Clock
+├── domain/                          # Core listing model and lifecycle enum
+├── repository/                      # ListingCatalog data-access port
+│   └── memory/                      # In-memory/demo adapter for ListingCatalog
+└── service/                         # Search use case and service-level validation exception
+
+src/test/java/com/example/mlssearch/
+├── api/                             # Controller behavior tests
+├── repository/memory/               # In-memory catalog tests
+└── service/                         # Filtering, scoring, validation, and pagination tests
+```
+
+`api` should contain request/response contracts, controllers, and HTTP exception handling; it should delegate rather than implement ranking or data storage. `service` should contain application operations and business rules. `domain` should hold framework-independent listing concepts. `repository` defines the catalog boundary; implementations belong in a named adapter subpackage such as `repository.memory` or a future `repository.sql`. `config` is reserved for Spring wiring and shared infrastructure configuration. Tests mirror these responsibilities so each component can be checked in isolation.
 
 ## Search API
 
@@ -48,11 +78,11 @@ java -jar target/mls-listing-search-1.0.0.jar
 | `pageSize` | integer | Results per page, from `1` to `100`; default `10` |
 
 
-## Sample MlsListing data for demo purposes
+## Representative sample MlsListing data for demo purposes
 | id | source | address | city | state | zip | price | bedrooms | bathrooms | sqft | latitude | longitude | listedDate | status | description |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1001 | MLS_A | 3128 SW Example Street | Federal Way | WA | 98023 | 625000 | 4 | 2.5 | 2240 | 47.2912 | -122.3612 | 2026-11-29 | sold | Updated craftsman home with remodeled kitchen, open living area, fenced yard, and two-car garage. |
-| 1001-B | MLS_B | 3128 Southwest Example Street | Federal Way | WA | 98023 | 629000 | 4 | 2.5 | 2240 | 47.2912 | -122.3612 | 2026-11-27 | active | Bright craftsman with renovated kitchen, fenced backyard, and easy access to parks and commuter routes. |
+| 1001B | MLS_B | 3128 Southwest Example Street | Federal Way | WA | 98023 | 629000 | 4 | 2.5 | 2240 | 47.2912 | -122.3612 | 2026-11-27 | active | Bright craftsman with renovated kitchen, fenced backyard, and easy access to parks and commuter routes. |
 | 1002 | MLS_A | 1817 N Junett Street | Tacoma | WA | 98406 | 549000 | 3 | 2.0 | 1760 | 47.2581 | -122.4868 | 2026-12-02 | active | Charming North Tacoma home with hardwood floors, updated bathrooms, and a sunny deck. |
 | 1003 | MLS_A | 7421 26th Avenue NW | Seattle | WA | 98117 | 899000 | 3 | 2.5 | 1980 | 47.6821 | -122.3895 | 2026-11-24 | active | Move-in ready Ballard home with modern finishes, efficient layout, and a private garden. |
 | 2001 | MLS_B | 904 S 3rd Street | Renton | WA | 98055 | 485000 | 3 | 1.75 | 1640 | 47.4659 | -122.2071 | 2026-12-04 | active | Well-maintained home with a renovated kitchen, large deck, and convenient transit access. |
@@ -101,6 +131,20 @@ java -jar target/mls-listing-search-1.0.0.jar
 | S22 | MLS_B | 457 Lakeview Road | Leesburg | VA | 22121 | 648750 | 3 | 1.5 | 1551 | 38.6120 | -77.4870 | 2026-08-22 | active | Sample lakeview home with updated interior, outdoor space, and convenient local access. |
 | S23 | MLS_C | 474 Cedar Drive | Woodbridge | VA | 22122 | 662500 | 4 | 2.0 | 1582 | 38.6240 | -77.4740 | 2026-08-23 | pending | Sample cedar home with updated interior, outdoor space, and convenient local access. |
 | S24 | MLS_D | 491 Meadow Road | Falls Church | VA | 22123 | 676250 | 5 | 2.5 | 1613 | 38.6360 | -77.4610 | 2026-08-24 | sold | Sample meadow home with updated interior, outdoor space, and convenient local access. |
+| S25 | MLS_A | 508 Park Drive | Alexandria | VA | 22124 | 690000 | 2 | 1.0 | 1644 | 38.6480 | -77.4480 | 2026-08-25 | active | Sample park home with updated interior, outdoor space, and convenient local access. |
+| S26 | MLS_B | 525 Sunrise Road | Arlington | VA | 22125 | 703750 | 3 | 1.5 | 1675 | 38.6600 | -77.4350 | 2026-08-26 | pending | Sample sunrise home with updated interior, outdoor space, and convenient local access. |
+| S27 | MLS_C | 542 Forest Drive | Herndon | VA | 22126 | 717500 | 4 | 2.0 | 1706 | 38.6720 | -77.4220 | 2026-08-27 | sold | Sample forest home with updated interior, outdoor space, and convenient local access. |
+| S28 | MLS_D | 559 Hilltop Road | Leesburg | VA | 22127 | 731250 | 5 | 2.5 | 1737 | 38.6840 | -77.4090 | 2026-08-28 | active | Sample hilltop home with updated interior, outdoor space, and convenient local access. |
+| S29 | MLS_A | 576 Lakeview Drive | Woodbridge | VA | 22128 | 745000 | 2 | 1.0 | 1768 | 38.6960 | -77.3960 | 2026-08-29 | pending | Sample lakeview home with updated interior, outdoor space, and convenient local access. |
+| S30 | MLS_B | 593 Cedar Road | Falls Church | VA | 22129 | 758750 | 3 | 1.5 | 1799 | 38.7080 | -77.3830 | 2026-08-30 | sold | Sample cedar home with updated interior, outdoor space, and convenient local access. |
+| S31 | MLS_C | 610 Meadow Drive | Alexandria | VA | 22130 | 772500 | 4 | 2.0 | 1830 | 38.7200 | -77.3700 | 2026-08-31 | active | Sample meadow home with updated interior, outdoor space, and convenient local access. |
+| S32 | MLS_D | 627 Park Road | Arlington | VA | 22131 | 786250 | 5 | 2.5 | 1861 | 38.7320 | -77.3570 | 2026-09-01 | pending | Sample park home with updated interior, outdoor space, and convenient local access. |
+| S33 | MLS_A | 644 Sunrise Drive | Herndon | VA | 22132 | 800000 | 2 | 1.0 | 1892 | 38.7440 | -77.3440 | 2026-09-02 | sold | Sample sunrise home with updated interior, outdoor space, and convenient local access. |
+| S34 | MLS_B | 661 Forest Road | Leesburg | VA | 22133 | 813750 | 3 | 1.5 | 1923 | 38.7560 | -77.3310 | 2026-09-03 | active | Sample forest home with updated interior, outdoor space, and convenient local access. |
+| S35 | MLS_C | 678 Hilltop Drive | Woodbridge | VA | 22134 | 827500 | 4 | 2.0 | 1954 | 38.7680 | -77.3180 | 2026-09-04 | pending | Sample hilltop home with updated interior, outdoor space, and convenient local access. |
+| S36 | MLS_D | 695 Lakeview Road | Falls Church | VA | 22135 | 841250 | 5 | 2.5 | 1985 | 38.7800 | -77.3050 | 2026-09-05 | sold | Sample lakeview home with updated interior, outdoor space, and convenient local access. |
+| S37 | MLS_A | 712 Cedar Drive | Alexandria | VA | 22136 | 855000 | 2 | 1.0 | 2016 | 38.7920 | -77.2920 | 2026-09-06 | active | Sample cedar home with updated interior, outdoor space, and convenient local access. |
+| S38 | MLS_B | 729 Meadow Road | Arlington | VA | 22137 | 868750 | 3 | 1.5 | 2047 | 38.8040 | -77.2920 | 2026-09-07 | pending | Sample meadow home with updated interior, outdoor space, and convenient local access. |
 
 Example:
 

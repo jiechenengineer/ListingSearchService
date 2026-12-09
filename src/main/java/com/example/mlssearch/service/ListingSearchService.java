@@ -1,9 +1,9 @@
 package com.example.mlssearch.service;
 
-import com.example.mlssearch.api.InvalidSearchException;
 import com.example.mlssearch.api.ListingSearchResult;
 import com.example.mlssearch.api.PageResponse;
 import com.example.mlssearch.domain.MlsListing;
+import com.example.mlssearch.repository.ListingCatalog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -16,9 +16,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+/** Applies validated filters, relevance ranking, and in-memory pagination to listing searches. */
 @Service
 public class ListingSearchService {
     private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_CITY_LENGTH = 100;
+    private static final int MAX_KEYWORD_LENGTH = 200;
+    private static final int MAX_BEDROOMS = 100;
+    private static final BigDecimal MAX_PRICE_VALUE = new BigDecimal("999999999999999");
     private static final double RECENCY_DECAY_DAYS = 90.0;
     private static final double BUDGET_WEIGHT = 0.65;
     private static final double RECENCY_WEIGHT = 0.35;
@@ -27,12 +32,14 @@ public class ListingSearchService {
     private final Clock clock;
 
     // Spring injects both dependencies. Clock is provided by TimeConfiguration.
+    /** Creates the search service with its catalog adapter and deterministic time source. */
     @Autowired
     public ListingSearchService(ListingCatalog catalog, Clock clock) {
         this.catalog = Objects.requireNonNull(catalog);
         this.clock = Objects.requireNonNull(clock);
     }
 
+    /** Filters and ranks listings, then returns the requested zero-based result page. */
     public PageResponse<ListingSearchResult> search(
             BigDecimal minPrice,
             BigDecimal maxPrice,
@@ -77,6 +84,127 @@ public class ListingSearchService {
                 page > 0 && totalPages > 0, (long) page + 1 < totalPages);
     }
 
+    /**
+     * Calculates the relevance score of an MLS listing based on its price
+     * proximity to the user's target budget and the recency of the listing.
+     *
+     * <h3>Scoring strategy</h3>
+     * The algorithm combines two independent scoring dimensions:
+     * <ol>
+     *   <li>
+     *     <b>Budget Fit Score (0-100):</b>
+     *     Measures how close the listing price is to the user's target budget.
+     *     A listing priced exactly at the target budget receives 100 points.
+     *     The score decreases linearly as the relative price deviation increases,
+     *     reaching 0 when the deviation is 100% or greater.
+     *     <pre>
+     *     relativeDeviation = abs(listingPrice - targetBudget) / targetBudget
+     *     budgetFitScore = max(0, 100 * (1 - relativeDeviation))
+     *     </pre>
+     *     The absolute difference treats listings above and below the target
+     *     budget symmetrically. For example, with a $1,000,000 target budget,
+     *     both a $900,000 listing and a $1,100,000 listing receive 90 points.
+     *   </li>
+     *
+     *   <li>
+     *     <b>Recency Score (0-100):</b>
+     *     Measures how recently the property was listed. Newer listings receive
+     *     higher scores, while older listings gradually lose relevance.
+     *     Exponential decay is used to model this behavior:
+     *     <pre>
+     *     ageDays = max(0, daysBetween(listedDate, today))
+     *     recencyScore = 100 * exp(-ageDays / RECENCY_DECAY_DAYS)
+     *     </pre>
+     *     RECENCY_DECAY_DAYS controls how quickly the score decreases.
+     *     It is the number of days required for the recency score to fall
+     *     to approximately 36.8% of its initial value.
+     *
+     *     For example, with RECENCY_DECAY_DAYS = 90:
+     *     <ul>
+     *       <li>0 days old: 100.00</li>
+     *       <li>7 days old: 92.52</li>
+     *       <li>30 days old: 71.65</li>
+     *       <li>90 days old: 36.79</li>
+     *     </ul>
+     *     Math.max(0, ageDays) prevents future-dated listings from receiving
+     *     a recency score greater than 100.
+     *   </li>
+     * </ol>
+     *
+     * <h3>Final relevance score</h3>
+     * When a target budget is provided, the two scores are combined using a weighted average:
+     *
+     * <pre>
+     * relevanceScore = BUDGET_WEIGHT * budgetFitScore + RECENCY_WEIGHT * recencyScore
+     * </pre>
+     *
+     * The current configuration uses:
+     * <ul>
+     *   <li>BUDGET_WEIGHT = 0.65 (65%): Prioritizes price suitability.</li>
+     *   <li>RECENCY_WEIGHT = 0.35 (35%): Rewards recently listed properties.</li>
+     * </ul>
+     *
+     * Both weights should sum to 1.0 to keep the final score within 0-100.
+     *
+     * Example:
+     * <pre>
+     * Target budget: $1,000,000
+     * Listing price: $950,000
+     * Listing age:   7 days
+     * Decay period:  90 days
+     *
+     * Budget fit score: 100 * (1 - abs(950000 - 1000000) / 1000000) = 95.00
+     *
+     * Recency score: 100 * exp(-7 / 90) = 92.52
+     *
+     * Final relevance score: 0.65 * 95.00 + 0.35 * 92.52 = 94.13
+     * </pre>
+     *
+     * When targetBudget is null, budget scoring is skipped and the recency
+     * score alone determines the relevance score. In this case,
+     * budgetFitScore is returned as null.
+     *
+     * <h3>Design considerations</h3>
+     * <ul>
+     *   <li>
+     *     Budget fit is symmetric: listings above and below the target budget
+     *     receive the same score for the same percentage deviation.
+     *   </li>
+     *   <li>
+     *     Target budget is a pricing preference, not a hard maximum price.
+     *     Hard price limits should be enforced by search filters separately.
+     *   </li>
+     *   <li>
+     *     Scoring is deterministic for the same listing, target budget, and date.
+     *   </li>
+     *   <li>
+     *     Scores are rounded to two decimal places for consistent API responses.
+     *   </li>
+     *   <li>
+     *     Filtering and scoring should happen before pagination so that
+     *     each page contains listings in globally correct relevance order.
+     *   </li>
+     * </ul>
+     *
+     * <h3>Input assumptions</h3>
+     * <ul>
+     *   <li>listing, listing.price(), and listing.listedDate() must not be null.</li>
+     *   <li>targetBudget, when provided, must be greater than zero.</li>
+     *   <li>RECENCY_DECAY_DAYS must be greater than zero.</li>
+     *   <li>BUDGET_WEIGHT and RECENCY_WEIGHT must be non-negative and sum to 1.0.</li>
+     * </ul>
+     *
+     * @param listing       MLS listing to evaluate
+     * @param targetBudget  user's preferred purchase budget; null disables
+     *                      budget-based scoring
+     * @param today         reference date used to calculate listing age
+     *
+     * @return ListingSearchResult containing the original listing, final
+     *         relevance score, optional budget fit score, and recency score
+     *
+     * @throws IllegalArgumentException if the target budget is zero or negative,
+     *                                  or if the scoring configuration is invalid
+     */
     private ListingSearchResult score(MlsListing listing, BigDecimal targetBudget, LocalDate today) {
         long ageDays = Math.max(0, ChronoUnit.DAYS.between(listing.listedDate(), today));
         double recencyScore = 100.0 * Math.exp(-ageDays / RECENCY_DECAY_DAYS);
@@ -84,6 +212,9 @@ public class ListingSearchService {
         double relevanceScore = recencyScore;
 
         if (targetBudget != null) {
+            if (targetBudget.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("targetBudget must be greater than zero");
+            }
             double relativeDeviation = listing.price().subtract(targetBudget).abs().doubleValue()
                     / targetBudget.doubleValue();
             budgetFitScore = round2(100.0 * Math.max(0.0, 1.0 - relativeDeviation));
@@ -94,39 +225,108 @@ public class ListingSearchService {
                 round2(recencyScore));
     }
 
+    /** Rejects unsupported filter values before any catalog work is performed. */
     private void validate(
             BigDecimal minPrice, BigDecimal maxPrice, Integer minBedrooms,
             String city, String keyword, BigDecimal targetBudget, Integer page, Integer pageSize
     ) {
+        // Price range
         if (minPrice != null && minPrice.signum() < 0) {
-            throw new InvalidSearchException("minPrice must be zero or greater.");
+            throw new InvalidSearchException(
+                    "minPrice must be zero or greater.");
         }
+
         if (maxPrice != null && maxPrice.signum() < 0) {
-            throw new InvalidSearchException("maxPrice must be zero or greater.");
+            throw new InvalidSearchException(
+                    "maxPrice must be zero or greater.");
         }
-        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
-            throw new InvalidSearchException("minPrice must be less than or equal to maxPrice.");
+
+        if (minPrice != null && maxPrice != null
+                && minPrice.compareTo(maxPrice) > 0) {
+            throw new InvalidSearchException(
+                    "minPrice must be less than or equal to maxPrice.");
         }
-        if (minBedrooms != null && minBedrooms < 0) {
-            throw new InvalidSearchException("minBedrooms must be zero or greater.");
+
+        // Prevent unreasonably large price values
+        if (minPrice != null && minPrice.compareTo(MAX_PRICE_VALUE) > 0) {
+            throw new InvalidSearchException("minPrice is too large.");
         }
-        if (city != null && city.length() > 100) {
-            throw new InvalidSearchException("city must be 100 characters or fewer.");
+
+        if (maxPrice != null && maxPrice.compareTo(MAX_PRICE_VALUE) > 0) {
+            throw new InvalidSearchException("maxPrice is too large.");
         }
-        if (targetBudget != null && targetBudget.signum() <= 0) {
-            throw new InvalidSearchException("targetBudget must be greater than zero.");
+
+        // Bedrooms
+        if (minBedrooms != null
+                && (minBedrooms < 0 || minBedrooms > MAX_BEDROOMS)) {
+            throw new InvalidSearchException(
+                    "minBedrooms must be between 0 and " + MAX_BEDROOMS + ".");
         }
-        if (keyword != null && keyword.length() > 200) {
-            throw new InvalidSearchException("keyword must be 200 characters or fewer.");
+
+        // City
+        if (city != null) {
+            city = city.trim();
+
+            if (city.isEmpty()) {
+                throw new InvalidSearchException(
+                        "city must not be blank.");
+            }
+
+            if (city.length() > MAX_CITY_LENGTH) {
+                throw new InvalidSearchException(
+                        "city must be " + MAX_CITY_LENGTH + " characters or fewer.");
+            }
         }
+
+        // Keyword
+        if (keyword != null) {
+            keyword = keyword.trim();
+
+            if (keyword.isEmpty()) {
+                throw new InvalidSearchException(
+                        "keyword must not be blank.");
+            }
+
+            if (keyword.length() > MAX_KEYWORD_LENGTH) {
+                throw new InvalidSearchException(
+                        "keyword must be " + MAX_KEYWORD_LENGTH + " characters or fewer.");
+            }
+        }
+
+        // Target budget
+        if (targetBudget != null) {
+            if (targetBudget.signum() <= 0) {
+                throw new InvalidSearchException(
+                        "targetBudget must be greater than zero.");
+            }
+
+            if (targetBudget.compareTo(MAX_PRICE_VALUE) > 0) {
+                throw new InvalidSearchException(
+                        "targetBudget is too large.");
+            }
+        }
+
+        // Pagination
         if (page == null || page < 0) {
-            throw new InvalidSearchException("page must be zero or greater (zero-based). ");
+            throw new InvalidSearchException(
+                    "page must be zero or greater (zero-based).");
         }
-        if (pageSize == null || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
-            throw new InvalidSearchException("pageSize must be between 1 and " + MAX_PAGE_SIZE + ".");
+
+        if (pageSize == null
+                || pageSize < 1
+                || pageSize > MAX_PAGE_SIZE) {
+            throw new InvalidSearchException(
+                    "pageSize must be between 1 and " + MAX_PAGE_SIZE + ".");
+        }
+
+        // Prevent integer overflow when calculating page offset
+        if ((long) page * pageSize > Integer.MAX_VALUE) {
+            throw new InvalidSearchException(
+                    "Requested page is too large.");
         }
     }
 
+    /** Trims a text filter and maps null or whitespace-only values to no filter. */
     private static String normalize(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -134,6 +334,7 @@ public class ListingSearchService {
         return value.trim();
     }
 
+    /** Rounds a score to two decimal places for a stable API display. */
     private static double round2(double value) {
         return Math.round(value * 100.0) / 100.0;
     }

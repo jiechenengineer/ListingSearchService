@@ -1,10 +1,11 @@
 package com.example.mlssearch.service;
 
-import com.example.mlssearch.api.InvalidSearchException;
 import com.example.mlssearch.api.PageResponse;
 import com.example.mlssearch.api.ListingSearchResult;
 import com.example.mlssearch.domain.MlsListing;
 import com.example.mlssearch.domain.Status;
+import com.example.mlssearch.repository.ListingCatalog;
+import com.example.mlssearch.repository.memory.InMemoryListingCatalog;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -19,11 +20,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/** Verifies filtering, scoring, validation, and page boundaries in the search service. */
 class ListingSearchServiceTest {
     private final ListingSearchService service = new ListingSearchService(
             new InMemoryListingCatalog(),
             Clock.fixed(Instant.parse("2026-12-08T00:00:00Z"), ZoneOffset.UTC));
 
+    /** Applies price, bedroom, city, and description filters before paginating results. */
     @Test
     void filtersByCityAndDescriptionKeywordThenPaginates() {
         PageResponse<ListingSearchResult> result = service.search(
@@ -37,6 +40,7 @@ class ListingSearchServiceTest {
         assertEquals("Federal Way", result.results().getFirst().listing().city());
     }
 
+    /** Rejects an inverted price range. */
     @Test
     void rejectsMinPriceGreaterThanMaxPrice() {
         assertThrows(InvalidSearchException.class, () -> service.search(
@@ -44,12 +48,14 @@ class ListingSearchServiceTest {
                 null, null, null, 0, 10));
     }
 
+    /** Rejects a page size of zero. */
     @Test
     void rejectsZeroPageSize() {
         assertThrows(InvalidSearchException.class, () -> service.search(
                 null, null, null, null, null, null, 0, 0));
     }
 
+    /** Rejects negative prices or bedrooms, non-positive budgets, and overlong text filters. */
     @Test
     void rejectsNegativePricesBedroomsAndNonPositiveBudget() {
         assertThrows(InvalidSearchException.class, () -> service.search(
@@ -66,6 +72,7 @@ class ListingSearchServiceTest {
                 null, null, null, null, "k".repeat(201), null, 0, 10));
     }
 
+    /** Rejects negative pages and page sizes above the supported limit. */
     @Test
     void rejectsNegativePageAndPageSizeAboveLimit() {
         assertThrows(InvalidSearchException.class, () -> service.search(
@@ -74,6 +81,51 @@ class ListingSearchServiceTest {
                 null, null, null, null, null, null, 0, 101));
     }
 
+    /** Rejects newly covered extreme, blank, and overflow-inducing request values. */
+    @Test
+    void rejectsExtremeAndBlankInputsWithSpecificErrors() {
+        InvalidSearchException hugeMinimum = assertThrows(InvalidSearchException.class, () -> service.search(
+                new BigDecimal("1E+100"), null, null, null, null, null, 0, 10));
+        assertEquals("minPrice is too large.", hugeMinimum.getMessage());
+
+        InvalidSearchException hugeMaximum = assertThrows(InvalidSearchException.class, () -> service.search(
+                null, new BigDecimal("1E+100"), null, null, null, null, 0, 10));
+        assertEquals("maxPrice is too large.", hugeMaximum.getMessage());
+
+        assertThrows(InvalidSearchException.class, () -> service.search(
+                null, null, 101, null, null, null, 0, 10));
+        assertThrows(InvalidSearchException.class, () -> service.search(
+                null, null, null, "   ", null, null, 0, 10));
+        assertThrows(InvalidSearchException.class, () -> service.search(
+                null, null, null, null, " \t ", null, 0, 10));
+
+        InvalidSearchException hugeBudget = assertThrows(InvalidSearchException.class, () -> service.search(
+                null, null, null, null, null, new BigDecimal("1E+100"), 0, 10));
+        assertEquals("targetBudget is too large.", hugeBudget.getMessage());
+
+        InvalidSearchException excessiveOffset = assertThrows(InvalidSearchException.class, () -> service.search(
+                null, null, null, null, null, null, Integer.MAX_VALUE, 100));
+        assertEquals("Requested page is too large.", excessiveOffset.getMessage());
+
+        assertThrows(InvalidSearchException.class, () -> service.search(
+                null, null, null, null, null, null, null, 10));
+        assertThrows(InvalidSearchException.class, () -> service.search(
+                null, null, null, null, null, null, 0, null));
+    }
+
+    /** Allows supported upper boundaries while returning no matches instead of failing. */
+    @Test
+    void acceptsDocumentedMaximumFilterBoundaries() {
+        PageResponse<ListingSearchResult> result = service.search(
+                new BigDecimal("999999999999999"), new BigDecimal("999999999999999"),
+                100, "x".repeat(100), "k".repeat(200),
+                new BigDecimal("999999999999999"), 21_474_836, 100);
+
+        assertEquals(0, result.totalElements());
+        assertEquals(0, result.results().size());
+    }
+
+    /** Represents a city with no matching listings as an empty page. */
     @Test
     void returnsEmptyPageForCityWithNoMatches() {
         PageResponse<ListingSearchResult> result = service.search(
@@ -85,6 +137,7 @@ class ListingSearchServiceTest {
         assertEquals(false, result.hasNext());
     }
 
+    /** Handles first, final, and beyond-final pages without throwing. */
     @Test
     void handlesPaginationBoundariesAndOutOfRangePage() {
         PageResponse<ListingSearchResult> first = service.search(
@@ -109,6 +162,7 @@ class ListingSearchServiceTest {
         assertEquals(false, pastEnd.hasNext());
     }
 
+    /** Uses deterministic source and identifier order when relevance scores tie. */
     @Test
     void tiedScoresUseStableSourceAndIdOrdering() {
         MlsListing zulu = listing("2", "ZULU");
@@ -131,18 +185,21 @@ class ListingSearchServiceTest {
         assertEquals(result.results().get(0).relevanceScore(), result.results().get(1).relevanceScore());
     }
 
+    /** Creates a fixed-price listing used to construct deterministic tie fixtures. */
     private static MlsListing listing(String id, String source) {
         return new MlsListing(id, source, "1 Main St", "Seattle", "WA", "98101",
                 new BigDecimal("500000"), 3, 2.0, 1500, 47.6, -122.3,
                 LocalDate.parse("2026-12-01"), Status.active, "Sample home");
     }
 
+    /** Keeps same identifiers from separate feeds addressable as distinct listings. */
     @Test
     void sameListingIdCanExistInDifferentSources() {
         assertEquals(true, new InMemoryListingCatalog().findBySourceAndId("MLS_A", "1001").isPresent());
-        assertEquals(true, new InMemoryListingCatalog().findBySourceAndId("MLS_B", "1001").isPresent());
+        assertEquals(true, new InMemoryListingCatalog().findBySourceAndId("MLS_B", "1001B").isPresent());
     }
 
+    /** Accepts only the three lifecycle states and preserves their lowercase values. */
     @Test
     void statusEnumAcceptsOnlyThreeValuesAndSerializesInLowercase() {
         assertEquals(Status.active, Status.fromValue("active"));
@@ -153,6 +210,7 @@ class ListingSearchServiceTest {
                 java.util.Arrays.stream(Status.values()).map(Status::value).toList());
     }
 
+    /** Includes the additional seeded records and the supplied sample examples. */
     @Test
     void catalogContainsFiftyAdditionalListingsIncludingAllProvidedExamples() {
         InMemoryListingCatalog catalog = new InMemoryListingCatalog();

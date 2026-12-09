@@ -8,8 +8,10 @@ public enum Status {
     pending,
     sold;
 
+    /** Returns this status as its lowercase API value. */
     public String value() { return name(); }
 
+    /** Parses a status value case-insensitively, rejecting values outside the enum. */
     public static Status fromValue(String value) {
         if (value == null) return null;
         try {
