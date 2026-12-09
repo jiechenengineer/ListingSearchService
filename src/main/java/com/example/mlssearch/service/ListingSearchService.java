@@ -16,7 +16,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-/** Applies validated filters, relevance ranking, and in-memory pagination to listing searches. */
+/**
+ * Applies validated filters, relevance ranking, and in-memory pagination to listing searches.
+ */
 @Service
 public class ListingSearchService {
     private static final int MAX_PAGE_SIZE = 100;
@@ -32,14 +34,53 @@ public class ListingSearchService {
     private final Clock clock;
 
     // Spring injects both dependencies. Clock is provided by TimeConfiguration.
-    /** Creates the search service with its catalog adapter and deterministic time source. */
+
+    /**
+     * Creates the search service with its catalog adapter and deterministic time source.
+     */
     @Autowired
     public ListingSearchService(ListingCatalog catalog, Clock clock) {
         this.catalog = Objects.requireNonNull(catalog);
         this.clock = Objects.requireNonNull(clock);
     }
 
-    /** Filters and ranks listings, then returns the requested zero-based result page. */
+    /**
+     * Searches property listings, calculates their relevance scores, sorts them,
+     * and returns the requested page of ranked results.
+     *
+     * <p>Search filters:
+     * <ul>
+     *     <li>Minimum and maximum price are inclusive.</li>
+     *     <li>Minimum bedrooms is inclusive.</li>
+     *     <li>City matching is case-insensitive and exact.</li>
+     *     <li>Keyword matching is case-insensitive and searches descriptions only.</li>
+     * </ul>
+     *
+     * <p>Results are ranked using the following criteria, in order:
+     * <ol>
+     *     <li>Relevance score: descending.</li>
+     *     <li>Listing date: newest first.</li>
+     *     <li>Listing source: ascending.</li>
+     *     <li>Listing ID: ascending.</li>
+     * </ol>
+     *
+     * <p>All matching listings are ranked before pagination is applied.
+     * This ensures that each page reflects the global ranking rather than
+     * ranking only the listings within that page.
+     *
+     * <p>Pagination is zero-based: page 0 is the first page.
+     *
+     * @param minPrice     minimum listing price, inclusive; null means no minimum
+     * @param maxPrice     maximum listing price, inclusive; null means no maximum
+     * @param minBedrooms  minimum number of bedrooms; null means no minimum
+     * @param city         city filter; null or blank means no city filter
+     * @param keyword      description keyword; null or blank means no keyword filter
+     * @param targetBudget target budget used when calculating relevance scores;
+     *                     null means no budget preference
+     * @param page         zero-based page index
+     * @param pageSize     maximum number of results per page
+     * @return paginated listing results, including pagination metadata
+     */
     public PageResponse<ListingSearchResult> search(
             BigDecimal minPrice,
             BigDecimal maxPrice,
@@ -50,38 +91,120 @@ public class ListingSearchService {
             Integer page,
             Integer pageSize
     ) {
-        validate(minPrice, maxPrice, minBedrooms, city, keyword, targetBudget, page, pageSize);
+        // Validate all search criteria and pagination parameters.
+        validate(
+                minPrice, maxPrice, minBedrooms, city, keyword,
+                targetBudget, page, pageSize
+        );
 
-        String normalizedCity = normalize(city);
-        String normalizedKeyword = normalize(keyword);
-        LocalDate today = LocalDate.now(clock);
+        // Normalize user-provided text filters.
+        // normalize() should trim whitespace and return null for blank input.
+        final String normalizedCity = normalize(city);
 
+        final String normalizedKeyword = normalize(keyword) == null
+                ? null
+                : normalize(keyword).toLowerCase(Locale.ROOT);
+
+        // Use a consistent date for all relevance calculations in this search.
+        final LocalDate today = LocalDate.now(clock);
+
+        // Define a deterministic ranking order.
+        // Null dates and tie-breaker fields are placed last.
+        final Comparator<ListingSearchResult> rankingOrder =
+                Comparator.comparingDouble(
+                                ListingSearchResult::relevanceScore
+                        )
+                        .reversed()
+                        .thenComparing(
+                                result -> result.listing().listedDate(),
+                                Comparator.nullsLast(Comparator.reverseOrder())
+                        )
+                        .thenComparing(
+                                result -> result.listing().source(),
+                                Comparator.nullsLast(Comparator.naturalOrder())
+                        )
+                        .thenComparing(
+                                result -> result.listing().id(),
+                                Comparator.nullsLast(Comparator.naturalOrder())
+                        );
+
+        // Apply filters, calculate relevance scores, and globally rank results.
         List<ListingSearchResult> ranked = catalog.findAll().stream()
-                .filter(listing -> minPrice == null || listing.price().compareTo(minPrice) >= 0)
-                .filter(listing -> maxPrice == null || listing.price().compareTo(maxPrice) <= 0)
-                .filter(listing -> minBedrooms == null || listing.bedrooms() >= minBedrooms)
-                .filter(listing -> normalizedCity == null
-                        || listing.city().toLowerCase(Locale.ROOT).equals(normalizedCity.toLowerCase(Locale.ROOT)))
-                // The keyword is deliberately matched against description only.
-                .filter(listing -> normalizedKeyword == null
-                        || listing.description().toLowerCase(Locale.ROOT)
-                        .contains(normalizedKeyword.toLowerCase(Locale.ROOT)))
+                // Price filters: both boundaries are inclusive.
+                .filter(listing ->
+                        minPrice == null
+                                || listing.price().compareTo(minPrice) >= 0
+                )
+                .filter(listing ->
+                        maxPrice == null
+                                || listing.price().compareTo(maxPrice) <= 0
+                )
+
+                // Bedroom filter: include listings with at least the requested count.
+                .filter(listing ->
+                        minBedrooms == null
+                                || listing.bedrooms() >= minBedrooms
+                )
+
+                // City filter: case-insensitive exact match.
+                .filter(listing ->
+                        normalizedCity == null
+                                || (listing.city() != null
+                                && listing.city().equalsIgnoreCase(normalizedCity))
+                )
+
+                // Keyword filter: deliberately searches the description only.
+                .filter(listing ->
+                        normalizedKeyword == null
+                                || (listing.description() != null
+                                && listing.description()
+                                .toLowerCase(Locale.ROOT)
+                                .contains(normalizedKeyword))
+                )
+
+                // Calculate relevance scores using the same reference date.
                 .map(listing -> score(listing, targetBudget, today))
-                .sorted(Comparator.comparingDouble(ListingSearchResult::relevanceScore).reversed()
-                        .thenComparing(result -> result.listing().listedDate(), Comparator.reverseOrder())
-                        .thenComparing(result -> result.listing().source())
-                        .thenComparing(result -> result.listing().id()))
+
+                // Sort all matching results before applying pagination.
+                .sorted(rankingOrder)
                 .toList();
 
+        // Calculate pagination metadata.
         long totalElements = ranked.size();
+
+        // Calculate the total number of pages (zero when there are no results).
+        int totalPages = totalElements == 0
+                ? 0
+                : Math.toIntExact(1 + (totalElements - 1) / pageSize);
+
+        // Calculate the starting position using zero-based pagination.
+        // Use long to avoid integer overflow when multiplying page and pageSize.
         long offset = (long) page * pageSize;
+
+        // Restrict the returned results to the requested page.
+        // Both indexes are safe to cast because they cannot exceed List.size().
         int fromIndex = (int) Math.min(offset, totalElements);
         int toIndex = (int) Math.min(offset + pageSize, totalElements);
-        List<ListingSearchResult> currentPage = ranked.subList(fromIndex, toIndex);
-        int totalPages = totalElements == 0 ? 0 : (int) ((totalElements + pageSize - 1) / pageSize);
 
-        return new PageResponse<>(currentPage, page, pageSize, totalElements, totalPages,
-                page > 0 && totalPages > 0, (long) page + 1 < totalPages);
+        // Return an independent, immutable copy of the requested page.
+        List<ListingSearchResult> currentPage = List.copyOf(
+                ranked.subList(fromIndex, toIndex)
+        );
+
+        // Determine whether additional pages are available.
+        boolean hasPrevious = offset > 0 && totalElements > 0;
+        boolean hasNext = toIndex < totalElements;
+
+        // Return results together with pagination metadata.
+        return new PageResponse<>(
+                currentPage,
+                page,
+                pageSize,
+                totalElements,
+                totalPages,
+                hasPrevious,
+                hasNext
+        );
     }
 
     /**
@@ -118,7 +241,7 @@ public class ListingSearchService {
      *     RECENCY_DECAY_DAYS controls how quickly the score decreases.
      *     It is the number of days required for the recency score to fall
      *     to approximately 36.8% of its initial value.
-     *
+     * <p>
      *     For example, with RECENCY_DECAY_DAYS = 90:
      *     <ul>
      *       <li>0 days old: 100.00</li>
@@ -137,15 +260,15 @@ public class ListingSearchService {
      * <pre>
      * relevanceScore = BUDGET_WEIGHT * budgetFitScore + RECENCY_WEIGHT * recencyScore
      * </pre>
-     *
+     * <p>
      * The current configuration uses:
      * <ul>
      *   <li>BUDGET_WEIGHT = 0.65 (65%): Prioritizes price suitability.</li>
      *   <li>RECENCY_WEIGHT = 0.35 (35%): Rewards recently listed properties.</li>
      * </ul>
-     *
+     * <p>
      * Both weights should sum to 1.0 to keep the final score within 0-100.
-     *
+     * <p>
      * Example:
      * <pre>
      * Target budget: $1,000,000
@@ -159,7 +282,7 @@ public class ListingSearchService {
      *
      * Final relevance score: 0.65 * 95.00 + 0.35 * 92.52 = 94.13
      * </pre>
-     *
+     * <p>
      * When targetBudget is null, budget scoring is skipped and the recency
      * score alone determines the relevance score. In this case,
      * budgetFitScore is returned as null.
@@ -194,14 +317,12 @@ public class ListingSearchService {
      *   <li>BUDGET_WEIGHT and RECENCY_WEIGHT must be non-negative and sum to 1.0.</li>
      * </ul>
      *
-     * @param listing       MLS listing to evaluate
-     * @param targetBudget  user's preferred purchase budget; null disables
-     *                      budget-based scoring
-     * @param today         reference date used to calculate listing age
-     *
+     * @param listing      MLS listing to evaluate
+     * @param targetBudget user's preferred purchase budget; null disables
+     *                     budget-based scoring
+     * @param today        reference date used to calculate listing age
      * @return ListingSearchResult containing the original listing, final
-     *         relevance score, optional budget fit score, and recency score
-     *
+     * relevance score, optional budget fit score, and recency score
      * @throws IllegalArgumentException if the target budget is zero or negative,
      *                                  or if the scoring configuration is invalid
      */
@@ -225,7 +346,9 @@ public class ListingSearchService {
                 round2(recencyScore));
     }
 
-    /** Rejects unsupported filter values before any catalog work is performed. */
+    /**
+     * Rejects unsupported filter values before any catalog work is performed.
+     */
     private void validate(
             BigDecimal minPrice, BigDecimal maxPrice, Integer minBedrooms,
             String city, String keyword, BigDecimal targetBudget, Integer page, Integer pageSize
@@ -326,7 +449,9 @@ public class ListingSearchService {
         }
     }
 
-    /** Trims a text filter and maps null or whitespace-only values to no filter. */
+    /**
+     * Trims a text filter and maps null or whitespace-only values to no filter.
+     */
     private static String normalize(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -334,7 +459,9 @@ public class ListingSearchService {
         return value.trim();
     }
 
-    /** Rounds a score to two decimal places for a stable API display. */
+    /**
+     * Rounds a score to two decimal places for a stable API display.
+     */
     private static double round2(double value) {
         return Math.round(value * 100.0) / 100.0;
     }
