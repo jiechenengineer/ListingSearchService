@@ -4,6 +4,7 @@ import com.example.mlssearch.api.ListingSearchResult;
 import com.example.mlssearch.api.PageResponse;
 import com.example.mlssearch.domain.MlsListing;
 import com.example.mlssearch.repository.ListingCatalog;
+import com.example.mlssearch.repository.PagedListingCatalog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -144,6 +145,28 @@ public class ListingSearchService {
                                 result -> result.listing().id(),
                                 Comparator.nullsLast(Comparator.naturalOrder())
                         );
+
+        if (catalog instanceof PagedListingCatalog pagedCatalog) {
+            PagedListingCatalog.CatalogPage catalogPage = pagedCatalog.findPage(
+                    criteria.minPrice(), criteria.maxPrice(), criteria.minBedrooms(),
+                    criteria.city(), criteria.keyword(), criteria.targetBudget(), today,
+                    criteria.page(), criteria.pageSize());
+            if (catalogPage == null || catalogPage.listings() == null
+                    || catalogPage.listings().stream().anyMatch(Objects::isNull)) {
+                throw new CatalogDataException("Listing catalog returned invalid data.");
+            }
+            List<ListingSearchResult> pageResults = catalogPage.listings().stream()
+                    .map(listing -> score(listing, criteria.targetBudget(), today))
+                    .toList();
+            long totalElements = catalogPage.totalElements();
+            int totalPages = totalElements == 0 ? 0
+                    : Math.toIntExact(1 + (totalElements - 1) / criteria.pageSize());
+            long offset = (long) criteria.page() * criteria.pageSize();
+            return new PageResponse<>(pageResults, criteria.page(), criteria.pageSize(),
+                    totalElements, totalPages, offset > 0 && totalElements > 0,
+                    offset + pageResults.size() < totalElements);
+        }
+
         // Step 4: Filter listings, calculate relevance scores,
         // and globally sort all matching results before pagination.
         List<MlsListing> listings = catalog.findAll();

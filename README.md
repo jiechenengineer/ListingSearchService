@@ -478,17 +478,17 @@ Scores are rounded to two decimal places in the response. Ranking therefore uses
 
 **Trade-off:** Deterministic tie-breakers make results reproducible and easier to test. Rounding improves response readability but can reduce ranking precision for very close scores.
 
-### 4. Application-Side Filtering, Ranking, and Pagination
+### 4. Database Filtering, Ranking, and Pagination
 
-The PostgreSQL catalog loads all rows from `listings`. The service applies filters, calculates scores, sorts all matches, and then applies pagination in the application.
+For PostgreSQL searches, the catalog applies price, bedroom, city, and description filters in native SQL. It calculates the relevance ordering in SQL and uses `LIMIT`/`OFFSET` to return only the requested page. A separate `COUNT(*)` query provides the total match count. The service calculates score details for the returned page. The test-only sample catalog uses the in-memory fallback.
 
 For a catalog containing `N` listings and `M` matching listings:
 
-- Filtering and scoring: `O(N)`.
-- Sorting: `O(M log M)`.
-- Additional ranking memory: `O(M)`, in addition to the catalog snapshot of `O(N)`.
+- Database filtering and count: database query cost depends on table size and available indexes.
+- Database ordering: up to `O(M log M)` without a supporting index.
+- Application scoring and result memory: `O(pageSize)`.
 
-**Trade-off:** Sorting before pagination guarantees that each page reflects the global ranking. The current repository loads every row for each request, so memory use and processing time grow with the full catalog size. Moving filters, ranking, and pagination into database queries would scale better for larger catalogs, but requires implementing the relevance score and deterministic ordering in SQL or another database-side query mechanism.
+**Trade-off:** Database-side filtering, ranking, and pagination avoid loading the full catalog into application memory while preserving globally ranked pages. The relevance formula is implemented in both SQL ordering and Java score details, so changes to ranking constants or behavior must keep both implementations aligned. Query performance also depends on PostgreSQL indexes and the size of the matching set.
 
 ### 5. Bounded, Zero-Based Pagination
 
