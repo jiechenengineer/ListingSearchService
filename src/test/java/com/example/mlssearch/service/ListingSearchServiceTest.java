@@ -312,11 +312,11 @@ class ListingSearchServiceTest {
     }
 
     /**
-     * Rejects extreme, blank, and overflow-inducing request values.
+     * Rejects extreme and overflow-inducing request values.
      * Also verifies specific validation error messages.
      */
     @Test
-    void rejectsExtremeAndBlankInputsWithSpecificErrors() {
+    void rejectsExtremeInputsWithSpecificErrors() {
         InvalidSearchException hugeMinimum = assertThrows(
                 InvalidSearchException.class,
                 () -> service.search(
@@ -349,32 +349,6 @@ class ListingSearchServiceTest {
                         null, null, 101,
                         null, null, null, 0, 10
                 )
-        );
-
-        InvalidSearchException blankCity = assertThrows(
-                InvalidSearchException.class,
-                () -> service.search(
-                        null, null, null,
-                        "   ", null, null, 0, 10
-                )
-        );
-
-        assertEquals(
-                "city must not be blank.",
-                blankCity.getMessage()
-        );
-
-        InvalidSearchException blankKeyword = assertThrows(
-                InvalidSearchException.class,
-                () -> service.search(
-                        null, null, null,
-                        null, " \t ", null, 0, 10
-                )
-        );
-
-        assertEquals(
-                "keyword must not be blank.",
-                blankKeyword.getMessage()
         );
 
         InvalidSearchException hugeBudget = assertThrows(
@@ -557,17 +531,17 @@ class ListingSearchServiceTest {
     }
 
     // -------------------------------------------------------------------------
-    // New tests for validation, normalization, and scoring behavior
+    // Tests for validation, normalization, and scoring behavior
     // -------------------------------------------------------------------------
 
     /**
-     * Verifies all invalid inputs are rejected before catalog access.
+     * Verifies invalid inputs are rejected before catalog access.
      *
      * This ensures request validation happens once before retrieving
      * or scoring individual listings.
      */
     @Test
-    void validatesAllInputsBeforeAccessingCatalog() {
+    void validatesInputsBeforeAccessingCatalog() {
         CountingListingCatalog catalog =
                 new CountingListingCatalog(
                         List.of(listing("1", "MLS_A"))
@@ -582,24 +556,6 @@ class ListingSearchServiceTest {
                 () -> testService.search(
                         new BigDecimal("-1"), null,
                         null, null, null, null, 0, 10
-                )
-        );
-
-        // Blank city.
-        assertThrows(
-                InvalidSearchException.class,
-                () -> testService.search(
-                        null, null, null,
-                        "   ", null, null, 0, 10
-                )
-        );
-
-        // Blank keyword.
-        assertThrows(
-                InvalidSearchException.class,
-                () -> testService.search(
-                        null, null, null,
-                        null, "   ", null, 0, 10
                 )
         );
 
@@ -624,6 +580,64 @@ class ListingSearchServiceTest {
         // No invalid request should access the catalog.
         assertEquals(0, catalog.findAllCalls);
         assertEquals(0, catalog.findBySourceAndIdCalls);
+    }
+
+    /**
+     * Verifies null, empty, and whitespace-only city and keyword
+     * values disable their respective filters.
+     */
+    @Test
+    void blankCityAndKeywordDisableTheirFilters() {
+        PageResponse<ListingSearchResult> withoutFilters =
+                service.search(
+                        null, null, null,
+                        null, null, null,
+                        0, 100
+                );
+
+        PageResponse<ListingSearchResult> withEmptyFilters =
+                service.search(
+                        null, null, null,
+                        "", "", null,
+                        0, 100
+                );
+
+        PageResponse<ListingSearchResult> withWhitespaceFilters =
+                service.search(
+                        null, null, null,
+                        "   ", " \t ", null,
+                        0, 100
+                );
+
+        assertEquals(64, withoutFilters.totalElements());
+
+        assertEquals(
+                withoutFilters.totalElements(),
+                withEmptyFilters.totalElements()
+        );
+
+        assertEquals(
+                withoutFilters.totalElements(),
+                withWhitespaceFilters.totalElements()
+        );
+
+        assertEquals(
+                withoutFilters.results().stream()
+                        .map(item -> item.listing().id())
+                        .toList(),
+                withEmptyFilters.results().stream()
+                        .map(item -> item.listing().id())
+                        .toList()
+        );
+
+        assertEquals(
+                withoutFilters.results().stream()
+                        .map(item -> item.listing().id())
+                        .toList(),
+                withWhitespaceFilters.results().stream()
+                        .map(item -> item.listing().id())
+                        .toList()
+        );
     }
 
     /**

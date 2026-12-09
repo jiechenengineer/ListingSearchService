@@ -395,36 +395,24 @@ public class ListingSearchService {
             );
         }
 
-        // City length is checked after normalization.
-        if (city != null) {
-            if (city.isBlank()) {
-                throw new InvalidSearchException(
-                        "city must not be blank."
-                );
-            }
-
-            if (city.trim().length() > MAX_CITY_LENGTH) {
-                throw new InvalidSearchException(
-                        "city must be " + MAX_CITY_LENGTH
-                                + " characters or fewer."
-                );
-            }
+        // Validate city length only when a non-blank city is provided.
+        if (city != null
+                && !city.isBlank()
+                && city.trim().length() > MAX_CITY_LENGTH) {
+            throw new InvalidSearchException(
+                    "city must be " + MAX_CITY_LENGTH
+                            + " characters or fewer."
+            );
         }
 
-        // Keyword length is checked after normalization.
-        if (keyword != null) {
-            if (keyword.isBlank()) {
-                throw new InvalidSearchException(
-                        "keyword must not be blank."
-                );
-            }
-
-            if (keyword.trim().length() > MAX_KEYWORD_LENGTH) {
-                throw new InvalidSearchException(
-                        "keyword must be " + MAX_KEYWORD_LENGTH
-                                + " characters or fewer."
-                );
-            }
+        // Validate keyword length only when a non-blank keyword is provided.
+        if (keyword != null
+                && !keyword.isBlank()
+                && keyword.trim().length() > MAX_KEYWORD_LENGTH) {
+            throw new InvalidSearchException(
+                    "keyword must be " + MAX_KEYWORD_LENGTH
+                            + " characters or fewer."
+            );
         }
 
         // Target budget must be positive and within the supported range.
