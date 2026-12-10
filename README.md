@@ -482,6 +482,8 @@ Scores are rounded to two decimal places in the response. Ranking therefore uses
 
 For PostgreSQL searches, the catalog applies price, bedroom, city, and description filters in native SQL. It calculates the relevance ordering in SQL and uses `LIMIT`/`OFFSET` to return only the requested page. A separate `COUNT(*)` query provides the total match count. The service calculates score details for the returned page. The test-only sample catalog uses the in-memory fallback.
 
+The SQL ordering follows the service ranking: rounded relevance descending, listed date descending with null dates last, source ascending, and ID ascending. The relevance expression uses the same 65/35 budget and recency weights, 90-day decay, and request reference date as the service score calculation.
+
 For a catalog containing `N` listings and `M` matching listings:
 
 - Database filtering and count: database query cost depends on table size and available indexes.
@@ -553,6 +555,8 @@ The tests are organized by application responsibility:
 - Service tests cover search filtering, relevance scoring, validation, and pagination.
 - Controller tests cover HTTP behavior and error responses.
 - Search service tests use a test-only sample catalog fixture; they do not require PostgreSQL.
+- `PostgresListingCatalogTest` verifies generated native SQL, filter parameter binding, count queries, score ordering, and `LIMIT`/`OFFSET` without connecting to a database.
+- `ListingSearchServicePagedCatalogTest` verifies the service delegates normalized criteria and uses database totals to build page metadata.
 
 Important test scenarios include:
 
@@ -566,6 +570,7 @@ Important test scenarios include:
 | Recency scoring | Current date, 90-day-old listing, older listing, future date, null date |
 | Ranking | Tied scores, same listing dates, source and ID tie-breakers |
 | Pagination | First page, middle page, last page, empty results, out-of-range page |
+| Native SQL pagination | Filter clauses, score ordering, count totals, limit, and offset |
 | Validation | Invalid price, budget, bedrooms, page, and page size |
 | Catalog integrity | Null catalog result and null listing entries |
 | Controller behavior | HTTP 400 for invalid and malformed parameters, HTTP 404 for missing listings |

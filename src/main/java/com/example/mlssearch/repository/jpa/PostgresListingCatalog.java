@@ -1,7 +1,6 @@
 package com.example.mlssearch.repository.jpa;
 
 import com.example.mlssearch.domain.MlsListing;
-import com.example.mlssearch.repository.ListingCatalog;
 import com.example.mlssearch.repository.PagedListingCatalog;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -15,7 +14,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** PostgreSQL-backed catalog adapter. */
+/**
+ * PostgreSQL-backed catalog adapter. Search filters, relevance ordering, and
+ * page slicing run in native SQL; the service adds score details to page rows.
+ */
 @Repository
 public class PostgresListingCatalog implements PagedListingCatalog {
     private final SpringDataListingRepository listings;
