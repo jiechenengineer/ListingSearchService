@@ -887,6 +887,44 @@ class ListingSearchServiceTest {
         assertEquals(0.0, scored.relevanceScore(), 0.001);
     }
 
+    /** Verifies price bounds and minimum bedrooms include exact boundary values. */
+    @Test
+    void priceAndBedroomFiltersIncludeTheirBoundaries() {
+        MlsListing atBoundary = listingWithPrice("boundary", "MLS_A",
+                new BigDecimal("500000"));
+        MlsListing belowMinimum = listingWithPrice("below", "MLS_A",
+                new BigDecimal("499999"));
+        MlsListing aboveMaximum = listingWithPrice("above", "MLS_A",
+                new BigDecimal("500001"));
+        MlsListing fewerBedrooms = new MlsListing(
+                "fewer", "MLS_A", "1 Main St", "Seattle", "WA", "98101",
+                new BigDecimal("500000"), 2, 2.0f, 1500, 47.6f, -122.3f,
+                LocalDate.parse("2026-12-08"), Status.active, "Sample listing");
+        ListingSearchService testService = createService(
+                List.of(atBoundary, belowMinimum, aboveMaximum, fewerBedrooms));
+
+        PageResponse<ListingSearchResult> result = testService.search(
+                new BigDecimal("500000"), new BigDecimal("500000"), 3,
+                null, null, null, 0, 10);
+
+        assertEquals(1, result.totalElements());
+        assertEquals("boundary", result.results().getFirst().listing().id());
+    }
+
+    /** Verifies budget-fit scores bottom out at zero for large price deviations. */
+    @Test
+    void budgetFitScoreNeverBecomesNegative() {
+        ListingSearchService testService = createService(List.of(
+                listingWithPrice("expensive", "MLS_A", new BigDecimal("2000000"))));
+
+        ListingSearchResult scored = testService.search(
+                null, null, null, null, null, new BigDecimal("500000"), 0, 10)
+                .results().getFirst();
+
+        assertEquals(0.0, scored.budgetFitScore(), 0.001);
+        assertEquals(35.0, scored.relevanceScore(), 0.001);
+    }
+
     // -------------------------------------------------------------------------
     // Test helpers
     // -------------------------------------------------------------------------
